@@ -69,7 +69,7 @@ dotnet run --project src/MerEllerMindre.Web
   SignalR/WebSocket/circuit) — se ADR 007
 - **Frågepaket som CSV-kort** i `src/MerEllerMindre.Domain/data/packs`, redigerbara i
   Excel — se ADR 005
-- **.NET 11 preview** + C# 15 union-typer för `Result<T>` och domänen
+- **.NET 11** + C# 15 union-typer för `Result<T>` och domänen
 - **emlang-spec** — `specs/mer-eller-mindre.em.yaml` är sanningskällan
 
 ## Licens
