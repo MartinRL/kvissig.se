@@ -23,6 +23,7 @@ kanban-plugin: board
 
 ## Färdigt
 
+- [x] .NET 11 GA 2026-12-19: SDK 11.0.101 (global.json utan prerelease), release-images i Dockerfile, CI utan preview-kvalitet, `LangVersion preview` + nightly-feeden borttagna; 315 tester gröna, re-deployad
 - [x] Analytics 2026-10-17: Cloudflare Web Analytics i stället för Plausible (provperioden slut, betalplan krävs); speltratten borttagen (ADR 021 ersätter 008)
 - [x] xmlang-repot: 10 stale tester (7 Emlang + 3 Xmlang) rättade efter Rejection/Translator-omdöpningarna (a6c6f4e), taggarna emlang-v0.5.0 / xmlang-v0.6.1 flyttade dit, båda Release-workflows gröna
 - [x] Xmlang 0.6.0 → 0.6.1 + Emlang 0.5.0 via local-nuget/ (packat ur taggat xmlang-källträd, Docker-restore-lagret kopierar mappen); em 0.5.0 / xm 0.6.1 som globala verktyg; 315 tester gröna, em lint OK
