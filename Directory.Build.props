@@ -5,9 +5,8 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <!-- C# 15 union types ship with .NET 11 / LangVersion preview (see ADR 006) -->
+    <!-- C# 15 union types are GA in .NET 11 (see ADR 006) -->
     <TargetFramework>net11.0</TargetFramework>
-    <LangVersion>preview</LangVersion>
   </PropertyGroup>
 
   <!-- Makes the spec wiring visible to src/Emlang.Generators:
