@@ -220,8 +220,9 @@ public static partial class Decider
         {
             // Replay the submission. A non-submitter has no reachedValue and scores the worst
             // (100 flat). A stored solution is already validated at submit, so replay yields a
-            // value. Replayed per player, never keyed by id in a dictionary: that threw when
-            // the id source handed two players one id.
+            // value. Replayed per player, one lookup each, and no table keyed by id is built.
+            // (Such a table threw for two players with one id. The context's contract rules
+            // that out, an id it mints is new: ADR 023, the amendment of 2026-12-21.)
             var reached = round.Solutions.TryGetValue(player.PlayerId, out var solution)
                 ? SolutionValidator.Validate(round.Puzzle, solution)
                 : null;

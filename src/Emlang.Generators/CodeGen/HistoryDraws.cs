@@ -25,6 +25,9 @@ namespace Emlang.CodeGen;
 ///  12  an enum, a bool                                    uniform
 ///  13  an instant, a day                                  around the history's clock, an edge
 ///  14  a record, a list, an optional                      field by field; 0 to 3 items; sometimes none
+/// These are the ids a COMMAND carries, and rules 3 to 5 go on sending one that is not new (a
+/// stranger's, a stale one). The ids the CONTEXT mints are HistoryRun.NextId: each one new, by
+/// the contract the deciders trust their context for (ADR 023).
 /// The shares live in HistoryRun (the emitted helper): this class only picks the rule.
 /// Rules 2 and 3 are about a command's own props; a field of a record takes the others.
 /// </summary>

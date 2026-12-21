@@ -1,5 +1,7 @@
 using AwesomeAssertions;
 using Emlang.CodeGen;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
 namespace Emlang.Generators.Tests;
@@ -162,9 +164,9 @@ public class HistoriesEmitterTests
     /// <summary>A sentence is one invariant; a `holds:` list is a conjunction whose members are
     /// checked, counted and reported one by one, so a game has more entries than sentences.</summary>
     [Theory]
-    [InlineData("Auction", 23, 35, 4)]
-    [InlineData("Game", 19, 29, 3)]
-    [InlineData("Tank", 20, 29, 4)]
+    [InlineData("Auction", 24, 36, 4)]
+    [InlineData("Game", 20, 30, 3)]
+    [InlineData("Tank", 21, 30, 4)]
     public void A_game_declares_this_many_invariants_and_each_holds_is_an_entry(string prefix, int sentences, int entries, int onADerivedProp)
     {
         var model = Model(prefix);
@@ -383,6 +385,68 @@ public class HistoriesEmitterTests
         Harness(Fixture.MerEllerMindre).Should().Be(Harness(Fixture.Blindbudet));
         Harness(Fixture.TankTillTusen).Should().Be(Harness(Fixture.Blindbudet));
     }
+
+    // --- The id source of a history (ADR 023, the amendment of 2026-12-21) ----------------------
+
+    /// <summary>An id the context mints is new: the deciders trust their context for it, and the
+    /// specs' "player ids are unique" stands on it. So the id source of a history is a counter
+    /// and nothing else. The emitted class is compiled here and asked: five thousand ids of one
+    /// history, whatever else the history draws in between, and no two alike; none of them is a
+    /// stranger's or a fixed id either. A report still names the n-th one `#n`.</summary>
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1, 400)]
+    [InlineData(20261221, 7)]
+    public void The_id_source_of_a_history_never_hands_out_an_id_twice(int seed, int history)
+    {
+        var type = EmittedRun.Value;
+        var run = Activator.CreateInstance(type, seed, history)!;
+        T Ask<T>(string method, params object[] arguments) => (T)type.GetMethod(method)!.Invoke(run, arguments)!;
+
+        var (minted, others) = (new List<Guid>(), new List<Guid>());
+        for (var i = 0; i < 5_000; i++)
+        {
+            minted.Add(Ask<Guid>("NextId"));
+            others.Add(Ask<Guid>("Stranger"));
+            others.Add(Ask<Guid>("FixedId", "playerId"));   // a draw from the random source in between
+        }
+
+        minted.Should().OnlyHaveUniqueItems("an id the context mints is new");
+        minted.Should().NotIntersectWith(others, "a stranger's id and a fixed id are nobody's");
+        Ask<string>("Name", minted[41]).Should().Be("#42");
+    }
+
+    /// <summary>What stays: an id that is not new still reaches a decider, in a command. Rule 4
+    /// sends one the state holds, a stranger's, or the stale one the last accepted command
+    /// carried under that name; the id source itself draws nothing from the random source.</summary>
+    [Fact]
+    public void A_command_still_carries_a_strangers_id_and_a_stale_one_and_the_id_source_draws_nothing()
+    {
+        var text = Emitted(Fixture.Blindbudet);
+
+        text.Should().Contain("public Guid NextId() => new(++_minted, 0, 0, new byte[8]);");
+        text.Should().Contain("return roll >= 95 && _carried.TryGetValue(prop, out var stale) ? stale : Stranger();");
+        text.Should().Contain("run.Id(\"playerId\", IdsPlayerId(state))");
+        text.Should().NotContain("Pick(_minted)");
+    }
+
+    /// <summary>The emitted HistoryRun as a type: compiled against the platform this test runs on.</summary>
+    private static readonly Lazy<Type> EmittedRun = new(() =>
+    {
+        var text = Emitted(Fixture.Blindbudet);
+        var source = "using System;\nusing System.Collections.Generic;\nusing System.Linq;\n"
+            + text.Substring(text.IndexOf("public sealed class HistoryRun", StringComparison.Ordinal));
+        var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        var compilation = CSharpCompilation.Create(
+            "EmittedRun",
+            [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
+            platform.Select(path => MetadataReference.CreateFromFile(path)),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        using var image = new MemoryStream();
+        var emitted = compilation.Emit(image);
+        emitted.Success.Should().BeTrue(string.Join(Environment.NewLine, emitted.Diagnostics));
+        return System.Reflection.Assembly.Load(image.ToArray()).GetType("HistoryRun", throwOnError: true)!;
+    });
 
     /// <summary>The dialect has no key for a decision law, so the second hook of
     /// the harness is emitted empty; a spec without invariants gets an empty table too.</summary>

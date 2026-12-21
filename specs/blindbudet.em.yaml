@@ -1187,13 +1187,17 @@ slices:
           # --- the roster ---
           names in the roster are unique:
             holds: all p in players, count(q in players where q.name == p.name) == 1
-          # NOT DECLARED, the owner's call: "player ids are unique"
-          #   (all p in players, count(q in players where q.playerId == p.playerId) == 1).
-          # It holds exactly when the context mints distinct ids. The decider trusts its context
-          # for that (docs/adr/023) and the id source of the random histories repeats an id 1
-          # time in 100, so the sentence was red on its first run (3 of 400 histories). Whether
-          # a join is refused or the context trusted is a product question; until it is
-          # answered the sentence would be a statement about the test's seam.
+          # "player ids are unique" stands on the contract of the context and on no guard: an
+          # id the context mints is new (in production `Guid.NewGuid`), and the decider trusts
+          # it for that (docs/adr/023, the amendment of 2026-12-21). The sentence was held back
+          # while the id source of the random histories handed out an old id 1 time in 100: it
+          # was red on its first run (3 of 400 histories). The owner's ruling: a repeated id is
+          # outside that contract and no input the types allow, so the generated id source
+          # never repeats and the sentence is declared. Rejected: a rejection for a join whose
+          # minted id already exists (a guard against what does not happen, with copy nobody
+          # will read), and leaving the sentence unsaid. A join that reuses an id breaks it.
+          player ids are unique:
+            holds: all p in players, count(q in players where q.playerId == p.playerId) == 1
           there is exactly one host, and it is the host player:
             holds:
               - count(p in players where p.isHost) == 1

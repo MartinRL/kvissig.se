@@ -653,10 +653,11 @@ internal static class HistoryHarness
     public const string Run = """
     /// <summary>
     /// The sources of one history (ADR 026): one random source seeded from the pair (seed,
-    /// history number), ids minted from a counter, and a clock of its own. Nothing here reads
-    /// the wall clock, Guid.NewGuid or the hash of a string, so the same two numbers give the
-    /// same history on every machine. The Draw rules of HistorySeam hold the shares of each
-    /// rule here; a seam's Context hands NextId, Now and Next to the decider.
+    /// history number), ids minted from a counter (each one new, ADR 023), and a clock of its
+    /// own. Nothing here reads the wall clock, Guid.NewGuid or the hash of a string, so the
+    /// same two numbers give the same history on every machine. The Draw rules of HistorySeam
+    /// hold the shares of each rule here; a seam's Context hands NextId, Now and Next to the
+    /// decider.
     /// </summary>
     public sealed class HistoryRun
     {
@@ -664,7 +665,7 @@ internal static class HistoryHarness
         private static readonly DateTimeOffset Start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
         private readonly Random _random;
-        private readonly List<Guid> _minted = [];
+        private int _minted;
         private readonly Dictionary<string, Guid> _carried = [];
         private DateTimeOffset _clock = Start;
         private int _strangers;
@@ -686,16 +687,12 @@ internal static class HistoryHarness
         /// <summary>The history's clock. It moves between decisions (Tick), never while one is taken.</summary>
         public DateTimeOffset Now() => _clock;
 
-        /// <summary>The id source of the context: the next id of the counter, and 1 time in 100
-        /// an id it has handed out before.</summary>
-        public Guid NextId()
-        {
-            if (_minted.Count > 0 && _random.Next(100) == 0)
-                return Pick(_minted);
-            var id = new Guid(_minted.Count + 1, 0, 0, new byte[8]);
-            _minted.Add(id);
-            return id;
-        }
+        /// <summary>The id source of the context: the next id of the counter, and never one it
+        /// has handed out before. An id the context mints is new: that is the whole contract of
+        /// an id generator, the deciders trust their context for it (ADR 023), and an invariant
+        /// such as "player ids are unique" stands on it. An id that is not new still reaches a
+        /// decider, in a command: a stranger's and a stale one (Stranger, FixedId, Id).</summary>
+        public Guid NextId() => new(++_minted, 0, 0, new byte[8]);
 
         /// <summary>An id nothing in the history knows.</summary>
         public Guid Stranger() => new(++_strangers, 1, 0, new byte[8]);
@@ -808,7 +805,7 @@ internal static class HistoryHarness
             var bytes = id.ToByteArray();
             var (number, kind) = (BitConverter.ToInt32(bytes, 0), BitConverter.ToInt16(bytes, 4));
             return id == Guid.Empty ? "(no id)"
-                : kind == 0 && number >= 1 && number <= _minted.Count ? "#" + number
+                : kind == 0 && number >= 1 && number <= _minted ? "#" + number
                 : kind == 1 ? "stranger#" + number
                 : kind == 2 ? "fixed#" + number
                 : id.ToString();
