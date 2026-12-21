@@ -13,19 +13,46 @@
     <PackageReference Include="xunit.v3" Version="3.0.0" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.0.0" />
     <PackageReference Include="AwesomeAssertions" Version="9.0.0" />
-    <!-- CodeSurface (the test-only comparer harness) parses emitted C# with Roslyn. -->
+    <!-- CodeSurface (the test-only comparer harness) parses emitted C# with Roslyn, and
+         GeneratorTests runs the two generators the way the compiler does. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
-    <!-- The generator keeps YamlDotNet private (analyzer packaging); the tests call the emitters directly. -->
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <!-- The generator keeps Emlang private (analyzer packaging); the tests call the emitters
+         directly and hand them the library's model. Same version as the generator's. -->
+    <PackageReference Include="Emlang" Version="0.9.3" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Emlang.Generators\Emlang.Generators.csproj" />
   </ItemGroup>
 
-  <!-- The three game specs ARE the fixtures: linked from specs/, never copied. -->
+  <!-- The three game specs ARE the fixtures: linked from specs/, never copied. Beside them
+       the linter's configuration, the way the six consuming projects hand it to the generator. -->
   <ItemGroup>
     <Content Include="..\..\specs\*.em.yaml" Link="fixtures\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\.emlang.yaml" Link="fixtures\.emlang.yaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- The hand-written sources of the three Domain projects, read as text (linked, never
+       copied). The bodies (Decider.Impl.cs): no body reads the phase to refuse or assigns it
+       (ADR 022); that no body returns a lifecycle rejection is its type now (ADR 029). The
+       other part of a generated record: it holds derived members and no state (ADR 030). -->
+  <ItemGroup>
+    <Content Include="..\Blindbudet.Domain\*.cs" Link="domain\Blindbudet.Domain\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\MerEllerMindre.Domain\*.cs" Link="domain\MerEllerMindre.Domain\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\TankTillTusen.Domain\*.cs" Link="domain\TankTillTusen.Domain\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The generator's own sources, read as text by the one-reader test (ADR 025): no file of
+       it walks the YAML of an em document. -->
+  <ItemGroup>
+    <Content Include="..\Emlang.Generators\**\*.cs" Exclude="..\Emlang.Generators\obj\**;..\Emlang.Generators\bin\**" Link="generator\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The linked sources are a mirror: a file deleted from the generator or from a Domain
+       project must not linger in the output, or the tests that read them as text would read
+       a file that no longer exists. The copy below is by timestamp and never removes. -->
+  <Target Name="ForgetLinkedSources" BeforeTargets="BeforeBuild">
+    <RemoveDir Directories="$(OutDir)generator;$(OutDir)domain;$(OutDir)bodies" />
+  </Target>
 
 </Project>

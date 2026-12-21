@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 
@@ -12,9 +11,9 @@ namespace Emlang.CodeGen;
 /// </summary>
 public static class SurfaceEmitter
 {
-    public static string Emit(EmitTarget target, IReadOnlyList<SpecElement> elements, char kind)
+    public static string Emit(EmitTarget target, EmSpec spec, char kind)
     {
-        var own = elements.Where(e => e.Kind == kind).ToList();
+        var own = spec.Elements.Where(e => e.Kind == kind).ToList();
         var union = kind == 'c' ? target.CommandUnion
             : kind == 'e' ? target.EventUnion
             : target.ErrorUnion;
@@ -35,8 +34,8 @@ public static class SurfaceEmitter
     }
 
     /// <summary>Rule: no props = parameterless marker record (the x: shape).</summary>
-    private static string Parameters(SpecElement element) =>
-        element.Props.Count == 0
+    private static string Parameters(EmElement element) =>
+        element.Fields.Count == 0
             ? string.Empty
-            : "(" + string.Join(", ", element.Props.Select(p => $"{p.Type} {p.Name}")) + ")";
+            : "(" + string.Join(", ", element.Fields.Select(f => $"{CSharp.Type(f.Type)} {CSharp.PascalCase(f.Name)}")) + ")";
 }

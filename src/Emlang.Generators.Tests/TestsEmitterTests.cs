@@ -6,24 +6,51 @@ namespace Emlang.Generators.Tests;
 
 /// <summary>
 /// The tests-stratum rules: value materialization one by one (each a counted rule, like
-/// SpecModelTests), content spot-checks on the emitted tank text, and the coverage
-/// invariant — every spec test becomes exactly one [Fact], all three games.
+/// CSharpTests), content spot-checks on the emitted tank text, and the coverage
+/// invariant — every spec test becomes exactly one [Fact], all three games, and the only
+/// other facts are the refused cells of the declared lifecycle (LifecycleFactsTests).
 /// </summary>
 public class TestsEmitterTests
 {
     [Theory]
-    [InlineData("string", false, "Martin", "\"Martin\"")]
-    [InlineData("int", false, "0", "0")]
-    [InlineData("bool", false, "true", "true")]
-    [InlineData("int?", false, "null", "(int?)null")]
-    [InlineData("int?", false, "20", "(int?)20")]
-    [InlineData("decimal", false, "12.5", "12.5m")]
-    [InlineData("byte", false, "42", "(byte)42")]
-    [InlineData("Difficulty", true, "klassisk", "Difficulty.Klassisk")]
-    [InlineData("Guid", false, "gameId", "Fixtures.GameId")]
-    [InlineData("Solution", false, "solHit", "Fixtures.SolHit")]
-    public void Scalar_materializes_by_the_declared_type(string type, bool isEnum, string raw, string expected) =>
-        TestsEmitter.Scalar(type, isEnum, raw).Should().Be(expected);
+    [InlineData("string", "Martin", "\"Martin\"")]
+    [InlineData("int", "0", "0")]
+    [InlineData("int (0..)", "-1", "-1")]
+    [InlineData("bool", "true", "true")]
+    [InlineData("int?", "null", "(int?)null")]
+    [InlineData("int?", "20", "(int?)20")]
+    [InlineData("int (1..)?", "20", "(int?)20")]
+    [InlineData("decimal", "12.5", "12.5m")]
+    [InlineData("decimal (0..)", "-5", "-5m")]
+    [InlineData("byte", "42", "(byte)42")]
+    [InlineData("byte (0..100)", "42", "(byte)42")]
+    [InlineData("Difficulty", "klassisk", "Difficulty.Klassisk")]
+    [InlineData("Guid", "gameId", "Fixtures.GameId")]
+    [InlineData("DateTimeOffset", "openedAt", "Fixtures.OpenedAt")]
+    [InlineData("Solution", "solHit", "Fixtures.SolHit")]
+    public void Scalar_materializes_by_the_declared_type(string annotation, string raw, string expected) =>
+        TestsEmitter.Scalar(CSharpTests.Parsed(annotation), raw).Should().Be(expected);
+
+    /// <summary>The dialect: a bare word that is no literal names a fixture of the application,
+    /// on any type but a string and an enum. A string takes every text as its value.</summary>
+    [Theory]
+    [InlineData("int", "deckSize", "Fixtures.DeckSize")]
+    [InlineData("decimal (0..)", "bigBid", "Fixtures.BigBid")]
+    [InlineData("bool", "yes", "Fixtures.Yes")]
+    [InlineData("string", "unknown", "\"unknown\"")]
+    [InlineData("string", "42", "\"42\"")]
+    public void A_bare_word_that_is_no_literal_names_a_fixture_except_on_a_string(string annotation, string raw, string expected) =>
+        TestsEmitter.Scalar(CSharpTests.Parsed(annotation), raw).Should().Be(expected);
+
+    /// <summary>An optional is cast to its nullable type, so that the anonymous pin it stands
+    /// in has the type of the member it is compared with.</summary>
+    [Theory]
+    [InlineData("Direction?", "mer", "(Direction?)Direction.Mer")]
+    [InlineData("Direction?", "null", "(Direction?)null")]
+    [InlineData("Solution?", "null", "(Solution?)null")]
+    [InlineData("decimal?", "0", "(decimal?)0m")]
+    public void An_optional_value_is_cast_to_its_nullable_type(string annotation, string raw, string expected) =>
+        TestsEmitter.Scalar(CSharpTests.Parsed(annotation), raw).Should().Be(expected);
 
     [Theory]
     [InlineData("game can be created", "game_can_be_created")]
@@ -41,12 +68,8 @@ public class TestsEmitterTests
 
     /// <summary>In tests mode the generator passes the tests project's RootNamespace —
     /// mirrored here by suffixing .Tests onto the domain namespace.</summary>
-    private static string Emitted(EmitTarget target)
-    {
-        var yaml = Fixture.Spec(target);
-        var testsTarget = target with { Namespace = target.Namespace + ".Tests" };
-        return TestsEmitter.Emit(testsTarget, SpecModel.Parse(yaml), TestModel.Parse(yaml));
-    }
+    private static string Emitted(EmitTarget target) =>
+        TestsEmitter.Emit(target with { Namespace = target.Namespace + ".Tests" }, Fixture.Model(target));
 
     [Fact]
     public void Tank_emits_the_expected_shapes()
@@ -57,32 +80,58 @@ public class TestsEmitterTests
         text.Should().Contain("namespace TankTillTusen.Domain.Tests;");
         text.Should().Contain("public class SpecTests");
         text.Should().Contain("public void game_can_be_created()");
-        text.Should().Contain("TankState.Initial with");                       // given State view
-        text.Should().Contain("Difficulty.Klassisk");                          // enum note
+        text.Should().Contain("TankState.Initial with");                       // given state
+        text.Should().Contain("Difficulty.Klassisk");                          // enum of types:
         text.Should().Contain("Fixtures.SolHit");                              // fixture ref
         text.Should().Contain(".Should().NotBe(default(Guid));");              // minted pin
+        text.Should().Contain("ReachedValue = (int?)null");                    // a YAML null on an optional
+        text.Should().Contain("Numbers = new int[] { 10, 10 }");               // a list of a ranged scalar
         text.Should().Contain("Projections.Roster(Decider.Fold(new TankEvent[]"); // projection GT
         text.Should().Contain("(err.Error is GameNotFound).Should().BeTrue");  // error then
         text.Should().Contain("if (result is not Ok<TankEvent[]> ok)");        // concrete union check
         text.Should().Contain("o => o.WithStrictOrdering()");
     }
 
+    [Theory]
+    [InlineData("Auction")]
+    [InlineData("Game")]
+    [InlineData("Tank")]
+    public void A_game_emits_no_rejected_tests(string prefix) =>
+        Emitted(Fixture.Game(prefix)).Should().NotContain("// emlang:",
+            "every scenario of a spec that lints maps cleanly");
+
+    /// <summary>What the library's linter would refuse still becomes text, as ONE failing
+    /// test with the reason: the emitter never throws.</summary>
     [Fact]
-    public void Tank_emits_no_rejected_tests() =>
-        Emitted(Fixture.TankTillTusen).Should().NotContain("// emlang:",
-            "the normalized tank spec must map cleanly");
+    public void A_scenario_the_emitter_cannot_map_becomes_one_failing_test_with_the_reason()
+    {
+        var spec = Fixture.Edit(Fixture.Spec(Fixture.Blindbudet),
+            "props: { firstLotIndex: 0, startedAt: startedAt }",
+            "props: { firstLotIndex: 0, startedAt: startedAt, startedBy: martinId }");
+
+        var text = TestsEmitter.Emit(Fixture.Blindbudet, EmParser.Parse(spec));
+
+        text.Should().Contain("        // emlang: prop 'StartedBy' (spec line ");
+        text.Should().Contain("Assert.Fail(\"spec test 'auction can be started': prop 'StartedBy' (spec line ");
+    }
 
     private static void EveryTestEmitsExactlyOneFact(EmitTarget target)
     {
-        var yaml = Fixture.Spec(target);
-        var tests = TestModel.Parse(yaml);
-        var text = TestsEmitter.Emit(target, SpecModel.Parse(yaml), tests);
+        var spec = Fixture.Model(target);
+        var tests = spec.Tests().ToList();
+        var text = TestsEmitter.Emit(target, spec);
 
         tests.Should().NotBeEmpty();
         foreach (var test in tests)
-            Count(text, $"[Fact(DisplayName = \"{test.Name}\")]").Should().Be(1, "test '{0}'", test.Name);
-        Count(text, "[Fact(").Should().Be(tests.Count);
+            Count(text, $"[Fact(DisplayName = \"{test.Test.Name}\")]").Should().Be(1, "test '{0}'", test.Test.Name);
+        Count(text, "[Fact(").Should().Be(tests.Count + RefusedCells(spec),
+            "one fact per spec test, plus one per refused cell of the declared lifecycle");
     }
+
+    private static int RefusedCells(EmSpec spec) =>
+        GuardedModel.Of(spec) is { } guarded
+            ? spec.Elements.Where(e => e.Kind == 'c').Sum(command => guarded.Refusals(command.Name).Count())
+            : 0;
 
     private static int Count(string text, string token)
     {

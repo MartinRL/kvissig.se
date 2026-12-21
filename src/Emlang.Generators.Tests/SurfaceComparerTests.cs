@@ -29,7 +29,8 @@ public class SurfaceComparerTests
                   openedAt: DateTimeOffset
             tests:
               a test case whose props are fixture values, not types:
-                given: []
+                given:
+                  - s: Game
                 when:
                   - c: OpenThing
                     props: { hostName: Martin, packId: fake }

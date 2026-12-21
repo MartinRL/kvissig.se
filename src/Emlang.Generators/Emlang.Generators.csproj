@@ -4,7 +4,9 @@
        generators are per application, the DSL repo holds only the two DSLs). CodeGen/ maps a
        *.em.yaml spec onto THIS app's conventions: Prefix+Command/Event/Error unions,
        Prefix+State/Context, Decider.Evolve/Decide partials, Fixtures.* test values,
-       Projections.X. Consumed by the Domain projects via ProjectReference as an analyzer. -->
+       Projections.X. Consumed by the Domain projects via ProjectReference as an analyzer.
+       The spec itself is read and judged by the Emlang library (ADR 025): the generator has
+       no reader of its own. -->
   <PropertyGroup>
     <!-- Analyzers run inside the compiler process: netstandard2.0, old-stable Roslyn —
          CS9057 fires only when the analyzer's Roslyn is NEWER than the compiler's,
@@ -16,21 +18,29 @@
     <IsRoslynComponent>true</IsRoslynComponent>
     <IsPackable>false</IsPackable>
     <RootNamespace>Emlang.Generators</RootNamespace>
+    <!-- RS2008 asks for release-tracking files for the EM0001..EM0004 diagnostics: this
+         analyzer is never released, it is built with the application that consumes it. -->
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" />
+    <!-- The language: the one reader of an em document, its linter and its model. -->
+    <PackageReference Include="Emlang" Version="0.9.3" GeneratePathProperty="true" PrivateAssets="all" />
+    <!-- Emlang's one dependency, named here so that its path is known below (a path
+         property exists for a direct reference only). The version is the one Emlang asks for. -->
     <PackageReference Include="YamlDotNet" Version="16.3.0" GeneratePathProperty="true" PrivateAssets="all" />
   </ItemGroup>
 
   <!-- Roslyn-cookbook dependency shipping for ProjectReference consumers: every
        TargetPathWithTargetPlatformMoniker returned from GetTargetPath becomes an Analyzer
-       item in the consuming project, so YamlDotNet loads beside the generator. -->
+       item in the consuming project, so Emlang and YamlDotNet load beside the generator. -->
   <PropertyGroup>
     <GetTargetPathDependsOn>$(GetTargetPathDependsOn);GetDependencyTargetPaths</GetTargetPathDependsOn>
   </PropertyGroup>
   <Target Name="GetDependencyTargetPaths">
     <ItemGroup>
+      <TargetPathWithTargetPlatformMoniker Include="$(PKGEmlang)\lib\netstandard2.0\Emlang.dll" IncludeRuntimeDependency="false" />
       <TargetPathWithTargetPlatformMoniker Include="$(PKGYamlDotNet)\lib\netstandard2.0\YamlDotNet.dll" IncludeRuntimeDependency="false" />
     </ItemGroup>
   </Target>

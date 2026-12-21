@@ -10,13 +10,28 @@ namespace Emlang.CodeGen;
 /// The case BODIES (the residue: scoring, selection, folding) live in the handwritten
 /// Decider.Impl.cs — a new e:/c: in the spec is a CS8795 compile error until a human
 /// (or agent) writes the body.
+///
+/// The lifecycle the spec declares (ADR 022) is emitted around those bodies. Decide sends
+/// each command through a guard that dispatches on the position first: absent, then the
+/// phase, then the body. Evolve gives the state the phase an event enters after the body has
+/// folded the rest, and the phase it had before when the event enters none, so a body cannot
+/// move it. The lifecycle is the library's reading (<see cref="EmLifecycle"/>), the one the
+/// linter judged: keys that do not add up are findings of the build, never a missing guard.
+///
+/// The slice is the type of a body (ADR 029). The partial a decide body implements returns
+/// `{Command}Decision`, a union generated for its command: the rejections its slice lists as
+/// `x:` steps, and `Ok` of events of the kinds that follow the command in the slice
+/// (`{Command}Event`). A lifecycle rejection, and a rejection or an event of another slice,
+/// is no case of it, so a body that returns one does not compile. The generated code widens
+/// the answer to the decider's Result, case by case.
 /// </summary>
 public static class DeciderEmitter
 {
-    public static string Emit(EmitTarget target, IReadOnlyList<SpecElement> elements)
+    public static string Emit(EmitTarget target, EmSpec spec)
     {
-        var events = elements.Where(e => e.Kind == 'e').ToList();
-        var commands = elements.Where(e => e.Kind == 'c').ToList();
+        var events = spec.Elements.Where(e => e.Kind == 'e').ToList();
+        var commands = spec.Elements.Where(e => e.Kind == 'c').ToList();
+        var guarded = GuardedModel.Of(spec);
         var (state, context, eventUnion, commandUnion) =
             (target.StateType, target.ContextType, target.EventUnion, target.CommandUnion);
 
@@ -34,22 +49,134 @@ public static class DeciderEmitter
         sb.AppendLine("        @event switch");
         sb.AppendLine("        {");
         foreach (var e in events)
-            sb.AppendLine($"            {e.Name} e => Evolve{e.Name}(state, e),");
+            sb.AppendLine($"            {e.Name} e => Evolve{e.Name}(state, e){Entering(target, guarded, e.Name)},");
         sb.AppendLine("        };");
         sb.AppendLine();
         sb.AppendLine($"    public static Result<{eventUnion}[]> Decide({state} state, {commandUnion} command, {context} context) =>");
         sb.AppendLine("        command switch");
         sb.AppendLine("        {");
         foreach (var c in commands)
-            sb.AppendLine($"            {c.Name} c => Decide{c.Name}(state, c, context),");
+            sb.AppendLine($"            {c.Name} c => {(guarded is null ? Body(c.Name, "c") : $"Guard{c.Name}(state, c, context)")},");
         sb.AppendLine("        };");
         sb.AppendLine();
+        if (guarded is not null)
+            EmitGuards(sb, target, guarded, commands);
+        EmitSlices(sb, target, spec, commands);
         foreach (var e in events)
             sb.AppendLine($"    private static partial {state} Evolve{e.Name}({state} state, {e.Name} e);");
         sb.AppendLine();
         foreach (var c in commands)
-            sb.AppendLine($"    private static partial Result<{eventUnion}[]> Decide{c.Name}({state} state, {c.Name} command, {context} context);");
+            sb.AppendLine($"    private static partial {Decision(c.Name)} Decide{c.Name}({state} state, {c.Name} command, {context} context);");
         sb.AppendLine("}");
         return sb.ToString();
     }
+
+    /// <summary>What a decide body of a command returns: the union of its slice.</summary>
+    public static string Decision(string command) => command + "Decision";
+
+    /// <summary>The union of the events that follow a command in its slice.</summary>
+    public static string SliceEvent(string command) => command + "Event";
+
+    /// <summary>The hand-written body, its answer widened from the slice to the decider's Result.</summary>
+    private static string Body(string command, string argument) =>
+        $"Widen(Decide{command}(state, {argument}, context))";
+
+    /// <summary>The slice as the type of a body: per command a union of the events that
+    /// follow it in its slice, a union of what its body may answer (`Ok` of those events, or
+    /// one of the slice's `x:` steps), and the two functions that widen them. Private and
+    /// nested: no type of the application's surface. No default arm anywhere: a case the
+    /// widening forgot would be a compile error, not a lost answer.</summary>
+    private static void EmitSlices(StringBuilder sb, EmitTarget target, EmSpec spec, IReadOnlyList<EmElement> commands)
+    {
+        sb.AppendLine("    // The slice is the type of a body (ADR 029). A decide body answers with the decision type");
+        sb.AppendLine("    // of its command: a rejection its slice lists as an x: step, or Ok of events of the kinds");
+        sb.AppendLine("    // that follow the command there, and nothing else. A lifecycle rejection, and a rejection");
+        sb.AppendLine("    // or an event of another slice, is no case of it: a body that returns one does not");
+        sb.AppendLine("    // compile. Widen takes an answer to the decider's Result, case by case, no default arm.");
+        foreach (var command in commands)
+            EmitSlice(sb, target, command.Name, CommandSlice.Of(spec, command.Name));
+    }
+
+    private static void EmitSlice(StringBuilder sb, EmitTarget target, string command, CommandSlice slice)
+    {
+        var (events, decision) = (SliceEvent(command), Decision(command));
+        var accepted = $"Ok<{events}[]>";
+        var cases = new List<string>();
+        if (slice.Events.Count > 0)
+            cases.Add(accepted);
+        cases.AddRange(slice.Rejections);
+        if (cases.Count == 0)
+        {
+            sb.AppendLine($"#error {target.SpecFile}: the slice of c: {command} lists no event after it and no x: step: its body has nothing to answer");
+            return;
+        }
+        if (slice.Events.Count > 0)
+            sb.AppendLine($"    private union {events}({string.Join(", ", slice.Events)});");
+        sb.AppendLine($"    private union {decision}({string.Join(", ", cases)});");
+        sb.AppendLine();
+        sb.AppendLine($"    private static Result<{target.EventUnion}[]> Widen({decision} decision) =>");
+        sb.AppendLine("        decision switch");
+        sb.AppendLine("        {");
+        if (slice.Events.Count > 0)
+            sb.AppendLine($"            {accepted} ok => new Ok<{target.EventUnion}[]>(Array.ConvertAll<{events}, {target.EventUnion}>(ok.Value, Widen)),");
+        foreach (var rejection in slice.Rejections)
+            sb.AppendLine($"            {rejection} x => new Err(x),");
+        sb.AppendLine("        };");
+        sb.AppendLine();
+        if (slice.Events.Count == 0)
+            return;
+        sb.AppendLine($"    private static {target.EventUnion} Widen({events} @event) =>");
+        sb.AppendLine("        @event switch");
+        sb.AppendLine("        {");
+        foreach (var emitted in slice.Events)
+            sb.AppendLine($"            {emitted} e => e,");
+        sb.AppendLine("        };");
+        sb.AppendLine();
+    }
+
+    /// <summary>Phase folding: the hand-written body folds the event, then the generated code
+    /// has the last word on the phase. An event with one `enters:` value is given that phase.
+    /// An event with none is given the phase the state had before it: "no enters: the phase
+    /// stays" holds by construction, whatever the body did. Only an event that enters a list
+    /// of phases is left to its body, which picks one of them.</summary>
+    private static string Entering(EmitTarget target, GuardedModel? guarded, string @event)
+    {
+        if (guarded is null)
+            return string.Empty;
+        if (guarded.Lifecycle.Entered(@event) is { } phase)
+            return $" with {{ {target.PhaseProperty} = {guarded.PhaseEnum}.{target.PhaseMember(phase)} }}";
+        return guarded.Lifecycle.Events.Any(e => e.Event == @event && e.Enters.Count > 1)
+            ? string.Empty
+            : $" with {{ {target.PhaseProperty} = state.{target.PhaseProperty} }}";
+    }
+
+    /// <summary>One guard per command: an arm per member of the phase enum (the empty-state
+    /// sentinel first), a taken position calling the body and widening its answer, a refused
+    /// one answering the declared rejection. No default arm: a phase missing from the spec or from the enum is
+    /// a compile error (CS8509 / CS0117), not a silent fall-through.</summary>
+    private static void EmitGuards(
+        StringBuilder sb, EmitTarget target, GuardedModel guarded, IReadOnlyList<EmElement> commands)
+    {
+        sb.AppendLine("    // The lifecycle the spec declares, one guard per command: absent first, then the phase,");
+        sb.AppendLine("    // then the hand-written body. Every member of the phase enum is an arm and there is no");
+        sb.AppendLine("    // default arm. An unnamed enum value is not a position: CS8524 is off, the switch throws.");
+        sb.AppendLine("#pragma warning disable CS8524");
+        foreach (var command in commands)
+        {
+            sb.AppendLine($"    private static Result<{target.EventUnion}[]> Guard{command.Name}({target.StateType} state, {command.Name} command, {target.ContextType} context) =>");
+            sb.AppendLine($"        state.{target.PhaseProperty} switch");
+            sb.AppendLine("        {");
+            foreach (var cell in guarded.Lifecycle.Row(command.Name))
+                sb.AppendLine($"            {guarded.PhaseEnum}.{target.PhaseMember(cell.Key)} => {Answer(command.Name, cell.Value)},");
+            sb.AppendLine("        };");
+            sb.AppendLine();
+        }
+        sb.AppendLine("#pragma warning restore CS8524");
+        sb.AppendLine();
+    }
+
+    private static string Answer(string command, string? rejection) =>
+        rejection is null
+            ? Body(command, "command")
+            : $"new Err(new {rejection}())";
 }

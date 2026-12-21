@@ -13,15 +13,22 @@ public record Divergence(string Game, char Kind, string Element, string Code, st
 
 /// <summary>
 /// Test-only harness: compares an emlang spec's c:/e:/x: surface against a Commands.cs /
-/// Events.cs / Errors.cs source text, both directions. The emitter's correctness proof is
-/// the round-trip: emitted text vs its own spec must yield zero divergences.
+/// Events.cs / Errors.cs source text, both directions. The spec side is the library's model
+/// with the application's naming and type rules applied (<see cref="CSharp"/>). The emitter's
+/// correctness proof is the round-trip: emitted text vs its own spec must yield zero divergences.
 /// </summary>
 public static class SurfaceComparer
 {
+    /// <summary>One prop of the spec as the C# surface must show it.</summary>
+    private sealed record Prop(string Name, string Type, int Line);
+
+    private static IReadOnlyList<Prop> Props(EmElement element) =>
+        [.. element.Fields.Select(f => new Prop(CSharp.PascalCase(f.Name), CSharp.Type(f.Type), f.Line))];
+
     public static IReadOnlyList<Divergence> Compare(
         EmitTarget target, string specYaml, string commandsSource, string eventsSource, string errorsSource)
     {
-        var spec = SpecModel.Parse(specYaml);
+        var spec = EmParser.Parse(specYaml).Elements;
         var divergences = new List<Divergence>();
         CompareKind(target.Prefix, 'c', spec, commandsSource, target.CommandUnion, divergences);
         CompareKind(target.Prefix, 'e', spec, eventsSource, target.EventUnion, divergences);
@@ -32,7 +39,7 @@ public static class SurfaceComparer
     }
 
     private static void CompareKind(
-        string game, char kind, IReadOnlyList<SpecElement> spec, string source, string unionName,
+        string game, char kind, IReadOnlyList<EmElement> spec, string source, string unionName,
         List<Divergence> output)
     {
         var elements = spec.Where(e => e.Kind == kind).ToList();
@@ -56,12 +63,13 @@ public static class SurfaceComparer
         CompareUnion(game, kind, elements, source, unionName, output);
     }
 
-    private static void CompareProps(string game, SpecElement element, CodeRecord record, List<Divergence> output)
+    private static void CompareProps(string game, EmElement element, CodeRecord record, List<Divergence> output)
     {
-        var specNames = element.Props.Select(p => p.Name).ToList();
+        var props = Props(element);
+        var specNames = props.Select(p => p.Name).ToList();
         var codeNames = record.Parameters.Select(p => p.Name).ToList();
 
-        foreach (var prop in element.Props.Where(p => !codeNames.Contains(p.Name)))
+        foreach (var prop in props.Where(p => !codeNames.Contains(p.Name)))
             output.Add(new(game, element.Kind, element.Name, $"missing-prop:{prop.Name}",
                 $"spec prop {prop.Name}: {prop.Type} has no positional param", prop.Line));
 
@@ -69,7 +77,7 @@ public static class SurfaceComparer
             output.Add(new(game, element.Kind, element.Name, $"extra-param:{param.Name}",
                 $"positional param {param.Name}: {param.Type} has no spec prop", element.Line));
 
-        foreach (var (prop, param) in element.Props
+        foreach (var (prop, param) in props
             .Join(record.Parameters, p => p.Name, p => p.Name, (prop, param) => (prop, param))
             .Where(pair => pair.prop.Type != pair.param.Type))
             output.Add(new(game, element.Kind, element.Name, $"prop-type:{prop.Name}",
@@ -93,7 +101,7 @@ public static class SurfaceComparer
     }
 
     private static void CompareUnion(
-        string game, char kind, IReadOnlyList<SpecElement> elements, string source, string unionName,
+        string game, char kind, IReadOnlyList<EmElement> elements, string source, string unionName,
         List<Divergence> output)
     {
         if (CodeSurface.Union(source, unionName) is not { } union)
