@@ -125,23 +125,38 @@ public sealed class XmConformanceTests : IClassFixture<TestAppFactory>
 
     // --- The documented difference -------------------------------------------------------------------
 
-    /// <summary>Why six rows differ, and why they stay (DESIGN, xm point 8).</summary>
+    /// <summary>Why six rows differ, and why they stay (ADR 024, "still false"; ADR 031).</summary>
     private const string TheOwnersCall =
-        "the Event Model gives next and end to a processor (auto: System), the product has the host press a button; "
-        + "changing either changes the product, so it is the owner's call and the difference is said out loud";
+        "next and end are the host's in both models (ADR 031), and the resolver renders her both on the round results, each to be "
+        + "put to the decider: a command a state guard refuses is drawn disabled with its reason, never hidden. The product draws "
+        + "one button, the one of the two the decider would take, and hides the other by state alone; one button or two on every "
+        + "round results is the owner's call (ADR 024), so the difference is said out loud";
+
+    /// <summary>What the resolver renders the host on her round results, in each game: next
+    /// and end, each with the state guards the decider is asked about.</summary>
+    private const string BothInBlindBudet =
+        "RundresultatVärd with AskNextLot (ask the decider: LotNotResolved, NoNextLot), EndAuction (ask the decider: LotsRemain)";
+
+    private const string BothInTankTillTusen =
+        "RundresultatVärd with AskNextPuzzle (ask the decider: RoundNotScored, NoNextPuzzle), EndGame (ask the decider: RoundsRemain)";
+
+    private const string BothInMerEllerMindre =
+        "RundresultatVärd with AskNextQuestion (ask the decider: QuestionNotScored, NoNextQuestion), EndGame (ask the decider: QuestionsRemain)";
 
     /// <summary>The six rows, each as the exact difference it is: on the host's round results
-    /// the application draws the one of next and end that would be taken, and the resolver
-    /// renders neither, because no role a persona holds is an automation's.</summary>
+    /// the resolver renders next and end, and the application draws the one of the two that
+    /// would be taken. Until ADR 031 the same six rows differed by more: the Event Model gave
+    /// both commands to a processor, the resolver rendered the host neither, and the
+    /// application drew her one by an exception written into Experience.</summary>
     private static readonly IReadOnlyDictionary<(string Game, int Number), string> Pinned =
         new Dictionary<(string, int), string>
         {
-            [("blindbudet", 11)] = "application: RundresultatVärd with AskNextLot; resolver: RundresultatVärd with no command",
-            [("blindbudet", 12)] = "application: RundresultatVärd with EndAuction; resolver: RundresultatVärd with no command",
-            [("tank-till-tusen", 11)] = "application: RundresultatVärd with AskNextPuzzle; resolver: RundresultatVärd with no command",
-            [("tank-till-tusen", 12)] = "application: RundresultatVärd with EndGame; resolver: RundresultatVärd with no command",
-            [("mer-eller-mindre", 17)] = "application: RundresultatVärd with AskNextQuestion; resolver: RundresultatVärd with no command",
-            [("mer-eller-mindre", 18)] = "application: RundresultatVärd with EndGame; resolver: RundresultatVärd with no command",
+            [("blindbudet", 11)] = "application: RundresultatVärd with AskNextLot; resolver: " + BothInBlindBudet,
+            [("blindbudet", 12)] = "application: RundresultatVärd with EndAuction; resolver: " + BothInBlindBudet,
+            [("tank-till-tusen", 11)] = "application: RundresultatVärd with AskNextPuzzle; resolver: " + BothInTankTillTusen,
+            [("tank-till-tusen", 12)] = "application: RundresultatVärd with EndGame; resolver: " + BothInTankTillTusen,
+            [("mer-eller-mindre", 17)] = "application: RundresultatVärd with AskNextQuestion; resolver: " + BothInMerEllerMindre,
+            [("mer-eller-mindre", 18)] = "application: RundresultatVärd with EndGame; resolver: " + BothInMerEllerMindre,
         };
 
     // --- Holding one row ---------------------------------------------------------------------------------
@@ -153,14 +168,14 @@ public sealed class XmConformanceTests : IClassFixture<TestAppFactory>
         var resolved = table.Resolved(situation.Viewer);
 
         if (situation.Navigates is not null)
-            (await table.Sees(situation.Viewer)).Surface.Should().Be(resolved.Current,
+            (await table.Sees(situation.Viewer)).Surface.Should().Be(resolved.Current?.Name,
                 "before she navigates she is where the last event put her");
 
         var drawn = await table.Sees(situation.Viewer, situation.Navigates ?? "/state");
         // Where the selection default puts her; after a navigation of her own, the surface
         // she went to, which must be one the resolver gives her in this position.
         var on = situation.Navigates is null
-            ? resolved.Current
+            ? resolved.Current?.Name
             : resolved.Surfaces.FirstOrDefault(surface => surface.Bound && surface.Name == drawn.Surface)?.Name;
         var rendered = resolved.Surfaces.SingleOrDefault(surface => surface.Name == on)?.Commands
             .Where(command => command.Rendered).ToList() ?? [];
@@ -236,24 +251,38 @@ public sealed class XmConformanceTests : IClassFixture<TestAppFactory>
             .Should().BeEquivalentTo(Pinned.Keys, TheOwnersCall);
     }
 
-    /// <summary>The six rows are no secret of this test: they are the two commands per game
-    /// the linter warns about, composed for the host and sent by no person in the Event Model.</summary>
+    /// <summary>Until ADR 031 the six rows were what the linter warned about: two commands a
+    /// processor's in the Event Model and composed for the host (`xm-command-trigger-mismatch`,
+    /// twice a document). The host sends them now, like the start: the linter has nothing to
+    /// warn about, and the resolver renders her both on her round results, taken by the
+    /// lifecycle, each with the state guards the decider is asked about. What is left of the
+    /// difference is which of the two is drawn (the rows above).</summary>
     [Theory]
     [InlineData("blindbudet", "AskNextLot", "EndAuction")]
     [InlineData("tank-till-tusen", "AskNextPuzzle", "EndGame")]
     [InlineData("mer-eller-mindre", "AskNextQuestion", "EndGame")]
-    public void The_documented_difference_is_what_the_linter_warns_about(string spec, string next, string end)
+    public void Next_and_end_are_the_hosts_and_the_linter_has_nothing_to_warn_about(string spec, string next, string end)
     {
         var game = PlayedGame.Of(spec);
 
-        var warned = XmLinter.Lint(game.Xm, game.Em)
-            .Where(finding => finding.Severity == XmSeverity.Warning)
-            .ToList();
-
-        warned.Should().HaveCount(2).And.OnlyContain(finding => finding.Rule == "xm-command-trigger-mismatch");
-        warned.Select(finding => finding.Message).Should().Contain(message => message.Contains($"'{next}'"))
-            .And.Contain(message => message.Contains($"'{end}'"));
+        XmLinter.Lint(game.Xm, game.Em).Where(finding => finding.Severity != XmSeverity.Info).Should().BeEmpty();
         (game.Next, game.End).Should().Be((next, end));
+        game.RoleOf(next).Should().Be(game.RoleOf(game.Start), "the host's, like the start");
+        game.RoleOf(end).Should().Be(game.RoleOf(game.Start));
+
+        var host = XmResolver.PersonaFor(game.Em, game.Xm, [game.RoleOf(game.Start)]);
+        var player = XmResolver.PersonaFor(game.Em, game.Xm, [game.RoleOf(game.Join)]);
+        var started = game.Position("Started");
+        var hers = XmResolver.Resolve(game.Em, game.Xm, new XmSituation(host, started))
+            .Surfaces.Single(surface => surface.Name == "RundresultatVärd").Commands;
+        hers.Select(command => command.Command).Should().Equal(next, end);
+        hers.Should().OnlyContain(command => command.Rendered, "the host holds the role that sends them");
+        hers.Select(command => command.Enablement).Should().AllBeOfType<XmEnablement.Taken>()
+            .Which.Should().OnlyContain(taken => taken.StateGuards.Count > 0, "which of the two is taken now is the decider's to say");
+        foreach (var other in new[] { player, null })
+            XmResolver.Resolve(game.Em, game.Xm, new XmSituation(other, started))
+                .Surfaces.SelectMany(surface => surface.Commands).Where(command => command.Rendered).Select(command => command.Command)
+                .Should().NotContain([next, end], "only the host sends them: not a player, not a viewer without a persona");
     }
 
     private static string Report(IReadOnlyList<(Situation Situation, Held Held)> rows)

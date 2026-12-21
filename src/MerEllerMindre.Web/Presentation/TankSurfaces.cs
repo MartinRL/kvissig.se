@@ -99,7 +99,7 @@ public static class TankSurfaces
     public static string? AlreadyIn(XmSituation at, TankState state) => at.Viewer is null ? null : GamePath(state);
 
     /// <summary>The command the host's "next" button sends: AskNextPuzzle while a puzzle
-    /// follows, EndGame after the last (the mutual exclusion on hasNextPuzzle, xm finding 3).
+    /// follows, EndGame after the last (the mutual exclusion on hasNextPuzzle; both are the host's, ADR 031).
     /// Used twice: to draw the button, and to form the command the /next route executes.</summary>
     public static TankCommand Next(TankState state) =>
         state.HasNextPuzzle ? (TankCommand)new AskNextPuzzle(state.GameId) : new EndGame(state.GameId);
@@ -379,7 +379,7 @@ public static class TankSurfaces
     ]);
 
     /// <summary>The route table of the commands this renderer draws: where a command is
-    /// posted. Both progression commands post to the /next gear route (xm finding 3). The
+    /// posted. Both progression commands post to the /next route: one button, the host's (ADR 031). The
     /// solution posts from its hand-written idiom (PuzzleScreen).</summary>
     private static string Route(TankRenderContext c, string command) =>
         $"/tank-till-tusen/{c.State.JoinCode:N}/" + (command == nameof(StartGame) ? "start" : "next");

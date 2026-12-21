@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using AwesomeAssertions;
 using Xmlang;
 using Xunit;
@@ -42,9 +43,10 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
         var (game, table) = await At(spec, g => g.Lobby);
 
         var resolved = table.Resolved("S");
-        var form = resolved.Surfaces.Single(surface => surface.Name == resolved.Current);
+        var form = resolved.Current!;
         form.Kind.Should().Be(XmSurfaceKind.BareForm, "the lobby surfaces are for the host and for a player, and she is neither");
         form.Commands.Should().ContainSingle().Which.Should().Match<XmResolvedCommand>(c => c.Command == game.Join && c.Rendered);
+        resolved.Routed.Should().BeSameAs(form.Commands[0], "she is routed there to send the join: the resolver says so itself");
 
         var shell = await table.Get("S", "");
         shell.StatusCode.Should().Be(HttpStatusCode.Redirect, "the page she asked for is not hers: she is sent to the form that is");
@@ -64,7 +66,8 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
     {
         var (game, table) = await At(spec, g => g.Lobby);
 
-        XmResolver.Enablement(game.Em, game.Join, game.Position("Lobby")).Should().BeOfType<XmEnablement.Taken>();
+        table.Resolved("S").Routed.Should().Match<XmResolvedCommand>(
+            c => c.Command == game.Join && c.Enablement is XmEnablement.Taken, "the lobby is in view, and it takes a join");
 
         var page = await table.Sees("S", "/join");
         page.Surface.Should().Be(game.SliceOf(game.Join), "a bare form is named by its slice");
@@ -94,12 +97,12 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
         var (game, table) = await At(spec, g => g.Started);
 
         var resolved = table.Resolved("S");
-        resolved.Current.Should().Be(game.Card, "joining is over, and the card is for nobody in particular");
+        (resolved.Current?.Name).Should().Be(game.Card, "joining is over, and the card is for nobody in particular");
         resolved.Surfaces.Single(surface => surface.Name == game.Card).Commands
             .Should().OnlyContain(command => !command.Rendered, "an answer carries the identity of a player, and she has none");
 
         var seen = await table.Sees("S");
-        seen.Surface.Should().Be(resolved.Current);
+        seen.Surface.Should().Be(resolved.Current?.Name);
         seen.Commands.Should().BeEmpty();
         (await table.Get("S", "")).StatusCode.Should().Be(HttpStatusCode.OK, "she is not routed anywhere: she watches");
     }
@@ -122,21 +125,27 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
         var (game, table) = await At(spec, g => g.Ended);
 
         var resolved = table.Resolved("S");
-        resolved.Current.Should().Be("Slutställning");
+        (resolved.Current?.Name).Should().Be("Slutställning");
 
         var seen = await table.Sees("S");
-        seen.Surface.Should().Be(resolved.Current);
+        seen.Surface.Should().Be(resolved.Current?.Name);
         seen.Commands.Should().BeEmpty();
         await TheJoinIsRefused(game, table, "Ended");
     }
 
     /// <summary>The join form as the lifecycle refuses it: drawn, disabled, with the label of
     /// the rejection the Event Model declares for that phase; and a join posted by hand is
-    /// answered with the same label and joins nobody.</summary>
+    /// answered with the same label and joins nobody. The resolver says so of the form itself:
+    /// with the game in view the command of a bare form arrives refused (Xmlang 0.9.4), she is
+    /// routed to no form, and that answer is the lifecycle's for the phase.</summary>
     private static async Task TheJoinIsRefused(PlayedGame game, Table table, string phase)
     {
-        var refused = XmResolver.Enablement(game.Em, game.Join, game.Position(phase))
-            .Should().BeOfType<XmEnablement.Refused>().Subject;
+        var resolved = table.Resolved("S");
+        resolved.Routed.Should().BeNull("nothing she can send is taken there");
+        var refused = resolved.Surfaces.Where(surface => surface.Kind == XmSurfaceKind.BareForm)
+            .SelectMany(surface => surface.Commands).Should().ContainSingle(command => command.Command == game.Join)
+            .Which.Enablement.Should().BeOfType<XmEnablement.Refused>().Subject;
+        refused.Should().Be(XmResolver.Enablement(game.Em, game.Join, game.Position(phase)), "one answer: the lifecycle's, where the game is");
         var reason = game.Label(refused.Rejection!);
 
         var page = await table.Sees("S", "/join");
@@ -173,22 +182,22 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
 
         var resolved = table.Resolved("S");
         resolved.Surfaces.Should().NotContain(surface => surface.Name == "Väntan");
-        resolved.Current.Should().Be(game.Card, "an answer that is not hers does not move her");
+        (resolved.Current?.Name).Should().Be(game.Card, "an answer that is not hers does not move her");
 
         var html = await (await table.Get("S")).Content.ReadAsStringAsync();
         WebUtility.HtmlDecode(html).Should().NotContain(heading);
         var seen = Drawn.Of(html);
-        seen.Surface.Should().Be(resolved.Current);
+        seen.Surface.Should().Be(resolved.Current?.Name);
         seen.Commands.Should().BeEmpty();
         (await table.Sees("N")).Surface.Should().Be("Väntan", "the one who answered is told so");
     }
 
-    // --- Whatever has happened: the resolver's answer, except at the round results --------------
+    // --- Whatever has happened: the resolver's answer, but for the moments after the host's "next" ---
 
     /// <summary>The moments at which a stranger can open the link of a game that has started:
     /// every kind of history, named by the last thing that happened, with the script that
-    /// makes it happen. The round results are not among them: they are the one difference left
-    /// (below). The two-stage round of Mer eller Mindre adds the reveal and the difference.</summary>
+    /// makes it happen. The round results are among them since they are for everyone (below).
+    /// The two-stage round of Mer eller Mindre adds the reveal and the difference.</summary>
     private static IReadOnlyDictionary<string, string> Moments(PlayedGame g)
     {
         var next = $"{g.RoundResults}, {g.Next} M";
@@ -197,8 +206,10 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
             ["the round is open"] = g.Started,
             ["a player has answered"] = $"{g.Started}, {g.Answer} N",
             ["the host has answered"] = $"{g.Started}, {g.Answer} M",
+            ["the round is scored"] = g.RoundResults,
             ["the next round is open"] = next,
             ["a player has answered in the next round"] = $"{next}, {g.Answer} N",
+            ["the last round is scored"] = g.LastRoundResults,
             ["the game has ended"] = g.Ended,
         };
         if (g.Answers.Count > 1)
@@ -219,6 +230,17 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
         return data;
     }
 
+    /// <summary>
+    /// Whatever has happened, she is drawn the surface the resolver resolves her to. The
+    /// selection rule is the one everybody has (Xmlang 0.9.5): an event advances every viewer
+    /// but a peer, and a viewer who holds no role is nobody's peer, so she follows the game.
+    /// What keeps her off a surface that is not hers is the document: an event moves her only
+    /// to a surface of her cell that composes its slice's view, and `Väntan` is for the two who
+    /// can have answered. (0.9.4 had a clause of its own for her, "advanced only by what nobody
+    /// in particular causes". With "next" the host's act, ADR 031, it left her on the results
+    /// of the round before while the table played the next one: six of these moments, two per
+    /// game. The clause was withdrawn the same day, and nothing is pinned here.)
+    /// </summary>
     [Theory]
     [MemberData(nameof(EveryMoment))]
     public async Task Whatever_has_happened_she_is_drawn_what_the_resolver_resolves(string spec, string what)
@@ -228,7 +250,7 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
         var resolved = table.Resolved("S");
         var seen = await table.Sees("S");
 
-        seen.Surface.Should().Be(resolved.Current, "{0}", what);
+        seen.Surface.Should().Be(resolved.Current?.Name, "{0}", what);
         seen.Commands.Should().BeEmpty("a command that carries an identity is withheld from her");
         resolved.Surfaces.SelectMany(surface => surface.Commands).Where(command => command.Rendered)
             .Select(command => command.Command).Should().BeSubsetOf([game.Open, game.Join], "she can open a game and join one, and nothing else");
@@ -236,40 +258,67 @@ public sealed class ViewerWhoIsNobodyTests : IClassFixture<TestAppFactory>
             .Should().BeEmpty("she is drawn a surface that is for nobody in particular");
     }
 
-    // --- The round results: the one difference left, and the owner's to settle -------------------
+    /// <summary>Every moment of the theory above as one table, written beside the test
+    /// assembly (xm-nobody.md) for whoever reads the run: what the resolver resolves, what the
+    /// application draws, and whether the two agree.</summary>
+    [Fact]
+    public async Task At_all_26_moments_of_a_game_a_viewer_without_a_persona_is_drawn_what_the_resolver_resolves()
+    {
+        var report = new StringBuilder();
+        report.AppendLine("| Game | What has happened | The resolver resolves | The application draws | Outcome |");
+        report.AppendLine("| --- | --- | --- | --- | --- |");
+        var behind = new List<(string, string)>();
+        var moments = 0;
+        foreach (var spec in PlayedGame.Specs)
+        {
+            foreach (var (what, script) in Moments(PlayedGame.Of(spec)))
+            {
+                var (_, table) = await At(spec, _ => script);
+                var (resolver, application) = (table.Resolved("S").Current?.Name, (await table.Sees("S")).Surface);
+                moments++;
+                if (resolver != application)
+                    behind.Add((spec, what));
+                var outcome = resolver == application ? "agrees" : "FINDING";
+                report.AppendLine($"| {spec} | {what} | {resolver} | {application} | {outcome} |");
+            }
+        }
+        await File.WriteAllTextAsync(Path.Combine(AppContext.BaseDirectory, "xm-nobody.md"), report.ToString());
+
+        moments.Should().Be(26);
+        behind.Should().BeEmpty("no moment is pinned: where the two differ it is a finding");
+    }
+
+    // --- The round results: for everyone ---------------------------------------------------------
 
     /// <summary>
-    /// When a round is scored the resolver leaves her where she was: on the card of the round
-    /// (in Mer eller Mindre on the reveal of the direction, the last surface a slice without an
-    /// actor moved her to). The round results are for the host and for a player, no surface
-    /// for nobody in particular composes them, so the scoring moves her nowhere. The
-    /// application draws her the player's round results instead, a surface that is
-    /// <c>for: [Spelare]</c>: the one place she is still shown a surface that is for a persona.
-    ///
-    /// Neither answer is plainly right. The resolver's is a round that is over, drawn as if it
-    /// were open, while everybody at the table reads the result. The application's is a surface
-    /// the documents give to somebody else, with a footer that addresses a player. What a
-    /// spectator sees here, and whether there is such a thing as a spectator, is the owner's to
-    /// say (K8, the decision), so the application is left as it was and the difference is pinned.
+    /// When a round is scored she is drawn the round results, and that is the resolver's answer
+    /// too. The owner's ruling (2026-12-21; K8, the decision, answer 2): it is a party game, and
+    /// the result is what everybody in the room wants to see. The documents no longer give the
+    /// surface to a player alone (`RundresultatSpelare` declares no `for:`), so the scoring of a
+    /// round, which no person causes, moves her there with everybody else. Until then the
+    /// resolver left her on the card of a round that was over, the application drew her this
+    /// surface all the same, and the difference was pinned here. The surface keeps its name and
+    /// its footer, both written for a player; the linter says so (`xm-self-without-for`).
     /// </summary>
     [Theory]
-    [InlineData("blindbudet", "Budgivning")]
-    [InlineData("tank-till-tusen", "Pussel")]
-    [InlineData("mer-eller-mindre", "Riktningsavslöjande")]
-    public async Task At_round_results_she_is_still_drawn_the_players_round_results(string spec, string resolves)
+    [MemberData(nameof(Games))]
+    public async Task At_round_results_she_is_drawn_the_round_results_as_the_resolver_resolves(string spec)
     {
         foreach (var script in new Func<PlayedGame, string>[] { g => g.RoundResults, g => g.LastRoundResults })
         {
             var (game, table) = await At(spec, script);
 
             var resolved = table.Resolved("S");
-            resolved.Current.Should().Be(resolves, "nothing she has composes the round results, so the scoring does not move her");
-            resolved.Surfaces.Should().NotContain(surface => surface.Name == "RundresultatSpelare" || surface.Name == "Väntan");
+            (resolved.Current?.Name).Should().Be("RundresultatSpelare", "the scoring of a round is nobody's act in particular: it moves everyone");
+            resolved.Surfaces.Should().NotContain(surface => surface.Name == "RundresultatVärd" || surface.Name == "Väntan");
+            resolved.Current!.Commands.Should().BeEmpty("the round results of a player compose no command");
 
             var seen = await table.Sees("S");
-            seen.Surface.Should().Be("RundresultatSpelare", "left as it was");
+            seen.Surface.Should().Be(resolved.Current.Name);
             seen.Commands.Should().BeEmpty();
-            game.Xm.Surfaces.Single(surface => surface.Name == seen.Surface).For.Should().Equal("Spelare");
+            game.Xm.Surfaces.Single(surface => surface.Name == seen.Surface).For.Should().BeEmpty("the round results are for everyone");
+            (await table.Sees("N")).Surface.Should().Be("RundresultatSpelare", "a player sees what she saw");
+            (await table.Sees("M")).Surface.Should().Be("RundresultatVärd", "and the host her own, with the way on");
         }
     }
 }

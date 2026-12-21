@@ -29,10 +29,8 @@ public sealed class Experience
     private readonly Dictionary<(string? Persona, XmPosition Position), XmResolved> seen = [];
     private readonly Dictionary<(string? Persona, XmPosition Position), HashSet<string>> sendable = [];
     private readonly Dictionary<(string? Persona, XmPosition Position, string Surface, string Command), ComposedCommand> composed = [];
-    private readonly Dictionary<(XmPosition Position, string Command), string?> refused = [];
     private readonly Dictionary<string, XmPersona?> personas;
     private readonly Dictionary<string, XmPosition> positions;
-    private readonly HashSet<string> processors;
 
     public Experience(EmSpec em, XmSpec xm)
     {
@@ -45,16 +43,10 @@ public sealed class Experience
         var everywhere = XmResolver.Positions(em);
         positions = everywhere.OfType<XmPosition.In>().ToDictionary(
             position => position.Phase, position => (XmPosition)position, StringComparer.OrdinalIgnoreCase);
-        var commands = em.Elements.Where(element => element.Kind == 'c').Select(element => element.Name).ToList();
-        processors = [.. commands.Where(command => !em.InitiatorsOf(command).Any(initiator => initiator.IsActor()))];
 
         foreach (var position in everywhere)
-        {
-            foreach (var command in commands)
-                refused[(position, command)] = Rejection(XmResolver.Enablement(em, command, position));
             foreach (var viewer in XmResolver.Personas(em, xm).Append<XmPersona?>(null))
                 Resolve(new XmSituation(viewer, position));
-        }
     }
 
     public EmSpec Em { get; }
@@ -89,15 +81,20 @@ public sealed class Experience
 
     /// <summary>
     /// What a post that is not executed is answered with: null when the command is hers to
-    /// send; else the label of the rejection the lifecycle answers where the instance is; and
-    /// where it is the role clause that withholds it, an empty text, since no rejection of the
-    /// Event Model says "not yours" and a label cannot hold what the model does not declare.
+    /// send; else the label of the rejection the lifecycle answers to it on a surface she has
+    /// where the instance is, the one it is drawn disabled with; and where it is the role
+    /// clause that withholds it, or no surface of hers composes it, an empty text, since no
+    /// rejection of the Event Model says "not yours" and a label cannot hold what the model
+    /// does not declare.
     /// </summary>
     public string? Denial(XmSituation at, string command)
     {
         if (MaySend(at, command))
             return null;
-        return refused.GetValueOrDefault((at.Position, command)) is { } rejection
+        return Seen(at).Surfaces.SelectMany(surface => surface.Commands)
+            .Where(item => item.Command == command)
+            .Select(item => Refusal(at.Position, item))
+            .FirstOrDefault(refusal => refusal is not null) is { } rejection
             ? XmLabels.Of(Xm, Rejections.Locale, rejection)
             : "";
     }
@@ -123,15 +120,11 @@ public sealed class Experience
 
     /// <summary>
     /// The unidentified viewer (xm, Defaults): at an instance, a viewer without a persona is
-    /// routed to the bare form of the first command she can send that is taken there. This is
-    /// that command, or null when she has a persona or the resolver puts her on a surface.
+    /// routed to the form of the first command she can send that is taken there. This is that
+    /// command, as the resolver names it; null when she has a persona, when no instance is in
+    /// view, or when the resolver puts her on a surface.
     /// </summary>
-    public string? RoutedTo(XmSituation at) =>
-        at.Viewer is null
-        && Seen(at) is var resolved
-        && resolved.Surfaces.FirstOrDefault(surface => surface.Name == resolved.Current) is { Kind: XmSurfaceKind.BareForm } form
-            ? form.Commands[0].Command
-            : null;
+    public string? RoutedTo(XmSituation at) => Seen(at).Routed?.Command;
 
     // --- private -------------------------------------------------------------------------------
 
@@ -144,32 +137,25 @@ public sealed class Experience
         foreach (var surface in resolved.Surfaces)
             foreach (var item in surface.Commands)
                 composed[(at.Viewer?.Name, at.Position, surface.Name, item.Command)] =
-                    new ComposedCommand(Xm, surface, item) { Drawn = Draws(at, item), Refused = Refusal(at.Position, item) };
+                    new ComposedCommand(Xm, surface, item) { Drawn = item.Rendered, Refused = Refusal(at.Position, item) };
         sendable[Key(at)] =
         [
             .. resolved.Surfaces.SelectMany(surface => surface.Commands)
-                .Where(item => Draws(at, item) && Refusal(at.Position, item) is null)
+                .Where(item => item.Rendered && Refusal(at.Position, item) is null)
                 .Select(item => item.Command),
         ];
     }
 
-    /// <summary>
-    /// The role clause as the application draws it: what the resolver renders, and ONE thing
-    /// the resolver does not. THE DOCUMENTED DIFFERENCE (DESIGN, xm point 8; ADR 027): a
-    /// command the Event Model gives to a processor and the Experience Model composes on a
-    /// surface is drawn to the persona who has that surface. It is the host's "next" button:
-    /// two commands per game, the two the linter warns about (xm-command-trigger-mismatch),
-    /// and the six rows the conformance test pins. Never to a viewer without a persona.
-    /// </summary>
-    private bool Draws(XmSituation at, XmResolvedCommand item) =>
-        item.Rendered || (at.Viewer is not null && processors.Contains(item.Command));
-
     /// <summary>The rejection the lifecycle answers to a composed command where the instance
-    /// is, or null when it takes it. A surface about no instance defers to the position.</summary>
+    /// is, or null when it takes it: the resolver's answer for the instance in view, on a bare
+    /// form as on a bound surface. With no instance in view a command that addresses one comes
+    /// back <see cref="XmEnablement.PerInstance"/>, to be decided for the instance it
+    /// addresses. From there it addresses none: its model is absent, and the resolver is asked
+    /// what the lifecycle answers to it there.</summary>
     private string? Refusal(XmPosition position, XmResolvedCommand item) =>
-        item.Enablement is XmEnablement.PerInstance
-            ? refused.GetValueOrDefault((position, item.Command))
-            : Rejection(item.Enablement);
+        Rejection(item.Enablement is XmEnablement.PerInstance
+            ? XmResolver.Enablement(Em, item.Command, position)
+            : item.Enablement);
 
     /// <summary>A lifecycle refusal as the name of its rejection (empty when the Event Model
     /// declares none there, which em lint reports); null for anything the lifecycle takes.</summary>

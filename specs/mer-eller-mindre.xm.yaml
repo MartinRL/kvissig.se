@@ -10,10 +10,10 @@
 #      defaults (CommandDefaultPage). OpenLobby's REAL form carries a roundCount slider —
 #      richer than the defaults contract, so the host form OPTS OUT to hand-written Razor
 #      (same as TTT finding 2; the sanctioned escape hatch, never new spec syntax).
-#   3. EM/UI divergence, same as BB/TTT: AskNextQuestion/EndGame are ⚙️ System processors
-#      in the EM but explicit host buttons in the UI ("Nästa fråga" / "Visa slutställning")
-#      — as-implemented, both are composed on RundresultatVärd. RevealDirection and
-#      ScoreDifference stay true gears (fire on any poll), composed nowhere.
+#   3. RESOLVED (docs/adr/031): AskNextQuestion/EndGame are the host's in the EM as in the
+#      UI ("Nästa fråga" / "Visa slutställning"), sent from the round results and composed
+#      on RundresultatVärd. RevealDirection and ScoreDifference are gears (fire on any
+#      poll), composed nowhere.
 #   4. The TVÅSTEGSRAKET is the finding-4 pattern at full stretch: Question card is the
 #      SAME view composed on TWO surfaces (Riktningsfråga, Skillnadsfråga) with different
 #      commands — stage selection (has the viewer picked? is the direction revealed?) is
@@ -147,14 +147,13 @@ surfaces:
           primary: [correctDirection, correctDifference, playerScores]
           secondary: [questionIndex]
           on-demand: [gameId]
-      - c: AskNextQuestion    # see finding 3: System processor in the EM, host button in the UI
+      - c: AskNextQuestion
         prominence: primary
-      - c: EndGame            # see finding 3
+      - c: EndGame
         prominence: primary
 
   RundresultatSpelare:
     during: { Game: [started] }
-    for: [Spelare]
     compose:
       - v: Round scores
         self: playerScores.playerId

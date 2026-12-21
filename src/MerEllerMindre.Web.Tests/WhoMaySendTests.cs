@@ -77,7 +77,7 @@ public sealed class WhoMaySendTests : IClassFixture<TestAppFactory>
     // holds, that this client is in the game already, and sends her to the game instead
     // (AlreadyInTheGameTests; ADR 027, amendment). Start: the host's, in the lobby.
     // An answer: a player's (the host is one), while the game runs. The gears' commands: nobody's.
-    // Next and end: the host's button, the documented difference (ADR 027).
+    // Next and end: the host's, from her round results, by the role clause like the start (ADR 031).
 
     [Fact]
     public void BlindBudet_says_who_may_send_each_command_of_its_event_model()
@@ -194,20 +194,21 @@ public sealed class WhoMaySendTests : IClassFixture<TestAppFactory>
     }
 
     private static string Flat(XmResolved resolved) =>
-        resolved.Current + " | " + string.Join("; ", resolved.Surfaces.Select(surface =>
+        resolved.Current?.Name + " | " + resolved.Routed?.Command + " | " + string.Join("; ", resolved.Surfaces.Select(surface =>
             $"{surface.Name} {surface.Kind}: " + string.Join(", ", surface.Commands.Select(command =>
                 $"{command.Command} {command.Rendered} {command.Confirm} {command.Enablement.GetType().Name} {command.Destination}"))));
 
     /// <summary>
-    /// The one thing the application draws that the resolver does not render (ADR 027): the
-    /// host's button for the two commands the Event Model gives to a processor. Searched for
-    /// over every viewer, position, surface and command, so that a third one cannot slip in.
+    /// The application draws a command to nobody the resolver does not render it to. Until ADR
+    /// 031 there was one exception, written into Experience (ADR 027): the host's button for
+    /// the two commands the Event Model gave to a processor. The host sends them now, by the
+    /// role clause like any command, and the exception is gone. Searched for over every
+    /// viewer, position, surface and command, so that none can slip back in.
     /// </summary>
     [Theory]
     [MemberData(nameof(Games))]
-    public void The_only_commands_drawn_beyond_the_resolver_are_next_and_end_to_the_host(string spec)
+    public void Nothing_is_drawn_to_a_viewer_the_resolver_does_not_render_it_to(string spec)
     {
-        var game = PlayedGame.Of(spec);
         var x = Of(spec);
 
         var beyond =
@@ -219,11 +220,7 @@ public sealed class WhoMaySendTests : IClassFixture<TestAppFactory>
             where x.Composed(at, surface.Name, command.Command)!.Drawn != command.Rendered
             select $"{viewer?.Name ?? "nobody"} at {position}: {surface.Name} {command.Command}";
 
-        beyond.Should().BeEquivalentTo(
-        [
-            $"Värd at Game.started: RundresultatVärd {game.Next}",
-            $"Värd at Game.started: RundresultatVärd {game.End}",
-        ]);
+        beyond.Should().BeEmpty();
     }
 
     // --- The dry run: the decider's answer, nothing appended ---------------------------------------
@@ -298,8 +295,8 @@ public sealed class WhoMaySendTests : IClassFixture<TestAppFactory>
 
     /// <summary>
     /// On the round results the host is drawn one of next and end, chosen by has-next: the
-    /// other is hidden by state alone, on purpose (ADR 024, "still false": the Event Model
-    /// gives both to a processor, and two buttons on every round is the owner's call). This
+    /// other is hidden by state alone, on purpose (ADR 024, "still false": both are the host's
+    /// since ADR 031, and two buttons on every round is the owner's call). This
     /// pins what the decision would stand on: since ADR 023 the decider refuses the hidden one
     /// by name, the name has a label, and the dry run finds it.
     /// </summary>

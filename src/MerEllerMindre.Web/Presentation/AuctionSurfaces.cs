@@ -99,7 +99,7 @@ public static class AuctionSurfaces
     public static string? AlreadyIn(XmSituation at, AuctionState state) => at.Viewer is null ? null : GamePath(state);
 
     /// <summary>The command the host's "next" button sends: AskNextLot while a lot follows,
-    /// EndAuction after the last (the mutual exclusion on hasNextLot, EM finding 3). Used
+    /// EndAuction after the last (the mutual exclusion on hasNextLot; both are the host's, ADR 031). Used
     /// twice: to draw the button, and to form the command the /next route executes.</summary>
     public static AuctionCommand Next(AuctionState state) =>
         state.HasNextLot ? (AuctionCommand)new AskNextLot(state.GameId) : new EndAuction(state.GameId);
@@ -339,7 +339,7 @@ public static class AuctionSurfaces
     ]);
 
     /// <summary>The route table: where a command is posted. Both progression commands post
-    /// to the /next gear route (EM finding 3: processors in the model, a host button here).</summary>
+    /// to the /next route: one button, the host's (ADR 031).</summary>
     private static string Route(AuctionRenderContext c, string command) =>
         $"/blindbudet/{c.State.JoinCode:N}/" + command switch
         {

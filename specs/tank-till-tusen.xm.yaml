@@ -11,10 +11,9 @@
 #      hidden field + a roundCount slider — richer than the defaults contract, so the
 #      host form OPTS OUT to hand-written Razor (the sanctioned escape hatch; never new
 #      spec syntax).
-#   3. EM/UI divergence, same as BB: AskNextPuzzle/EndGame are ⚙️ System processors in
-#      the EM but explicit host buttons in the UI ("Nästa pussel" / "Visa slutställning")
-#      — as-implemented, both are composed on RundresultatVärd. ScoreRound stays a true
-#      gear (fires on any poll), composed nowhere.
+#   3. RESOLVED (docs/adr/031): AskNextPuzzle/EndGame are the host's in the EM as in the UI
+#      ("Nästa pussel" / "Visa slutställning"), sent from the round results and composed
+#      on RundresultatVärd. ScoreRound is a gear (fires on any poll), composed nowhere.
 #   4. Host/player variants (lobby, round results) = the shared view composed twice with
 #      different salience/commands, exactly the BB pattern.
 #   5. The räknartejp puzzle builder (tiles, operators, tape, undo, cosmetic countdown,
@@ -112,14 +111,13 @@ surfaces:
           primary: [target, sampleSolution, playerResults]
           secondary: [roundIndex]
           on-demand: [gameId]
-      - c: AskNextPuzzle       # see finding 3: System processor in the EM, host button in the UI
+      - c: AskNextPuzzle
         prominence: primary
-      - c: EndGame             # see finding 3
+      - c: EndGame
         prominence: primary
 
   RundresultatSpelare:
     during: { Game: [started] }
-    for: [Spelare]
     compose:
       - v: Round scores
         self: playerResults.playerId

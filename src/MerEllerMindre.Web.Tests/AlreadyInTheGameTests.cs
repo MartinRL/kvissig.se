@@ -141,14 +141,15 @@ public sealed class AlreadyInTheGameTests : IClassFixture<TestAppFactory>
     {
         var (game, table) = await At(spec, g => g.Lobby);
 
-        XmResolver.Enablement(game.Em, game.Join, game.Position("Lobby")).Should().BeOfType<XmEnablement.Taken>();
         foreach (var (who, lobby) in new[] { ("M", "LobbyVärd"), ("N", "LobbySpelare") })
         {
             var resolved = table.Resolved(who);
             var form = resolved.Surfaces.Single(surface => surface.Kind == XmSurfaceKind.BareForm);
             form.Name.Should().Be(game.SliceOf(game.Join));
-            form.Commands.Should().ContainSingle().Which.Should().Match<XmResolvedCommand>(c => c.Command == game.Join && c.Rendered);
-            resolved.Current.Should().Be(lobby, "the form is one she has, not where she is");
+            form.Commands.Should().ContainSingle().Which.Should().Match<XmResolvedCommand>(
+                c => c.Command == game.Join && c.Rendered && c.Enablement is XmEnablement.Taken, "the lobby is in view, and it takes a join");
+            (resolved.Current?.Name).Should().Be(lobby, "the form is one she has, not where she is");
+            resolved.Routed.Should().BeNull("a persona is routed nowhere");
         }
     }
 }

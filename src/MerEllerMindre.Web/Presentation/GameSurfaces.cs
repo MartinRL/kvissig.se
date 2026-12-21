@@ -10,7 +10,7 @@ namespace MerEllerMindre.Web.Presentation;
 /// The Mer eller Mindre residue for the xm runtime renderer: the fine screen selector
 /// (tvåstegsraket stage split, xm finding 4 — inexpressible in during×for), the per-surface
 /// materializers reducing GameState + xm labels to the closed Field vocabulary, and the
-/// command bindings (AskNextQuestion/EndGame mutual exclusion on hasNextQuestion, finding 3).
+/// command bindings (AskNextQuestion/EndGame mutual exclusion on hasNextQuestion).
 /// Riktningsfråga + Skillnadsfråga OPT OUT to the hand-written picker/slider idiom
 /// (QuestionScreen, finding 5) and Riktningsavslöjande to the mellansteg's GET tap-through
 /// (DirectionResultsScreen, finding 8) — this class still builds their view-models.
@@ -105,7 +105,7 @@ public static class GameSurfaces
     public static string? AlreadyIn(XmSituation at, GameState state) => at.Viewer is null ? null : GamePath(state);
 
     /// <summary>The command the host's "next" button sends: AskNextQuestion while a question
-    /// follows, EndGame after the last (the mutual exclusion on hasNextQuestion, xm finding 3).
+    /// follows, EndGame after the last (the mutual exclusion on hasNextQuestion; both are the host's, ADR 031).
     /// Used twice: to draw the button, and to form the command the /next route executes.</summary>
     public static GameCommand Next(GameState state) =>
         state.HasNextQuestion ? (GameCommand)new AskNextQuestion(state.GameId) : new EndGame(state.GameId);
@@ -455,7 +455,7 @@ public static class GameSurfaces
     ]);
 
     /// <summary>The route table of the commands this renderer draws: where a command is
-    /// posted. Both progression commands post to the /next gear route (xm finding 3). The two
+    /// posted. Both progression commands post to the /next route: one button, the host's (ADR 031). The two
     /// answers post from their hand-written idioms (QuestionScreen).</summary>
     private static string Route(RenderContext c, string command) =>
         $"/games/{c.State.JoinCode:N}/" + (command == nameof(StartGame) ? "start" : "next");

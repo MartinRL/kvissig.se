@@ -10,10 +10,9 @@
 #   2. Bare command forms exist in the real UI exactly as the strict compose rule predicts:
 #      AuctionHostForm (OpenAuction) and AuctionJoinForm (JoinAuction) compose no view and
 #      are therefore NOT surfaces here — they are served by the transformer's defaults.
-#   3. EM/UI divergence: the EM has AskNextLot/EndAuction as ⚙️ System processors gated by
-#      Todo read-models; the implemented UI gives the host explicit buttons ("Nästa
-#      budrunda" / "Visa slutställning") on the round-results screen. As-implemented, both
-#      commands are composed on RundresultatVärd.
+#   3. RESOLVED (docs/adr/031): AskNextLot/EndAuction are the host's in the EM as in the UI
+#      ("Nästa budrunda" / "Visa slutställning"), sent from the round results and composed
+#      on RundresultatVärd.
 #   4. Host/player screen variants (lobby, round results) map cleanly to `for:`-scoped
 #      surfaces; the shared view is composed twice with different salience/commands.
 #   5. The keypad bid input and the 2 s polling wait states are concrete-UI stratum:
@@ -116,14 +115,13 @@ surfaces:
           primary: [trueWorth, winnerIds, playerProfits]
           secondary: [pricePaid, lotIndex]
           on-demand: [gameId]
-      - c: AskNextLot        # see finding 3: System processor in the EM, host button in the UI
+      - c: AskNextLot
         prominence: primary
-      - c: EndAuction        # see finding 3
+      - c: EndAuction
         prominence: primary
 
   RundresultatSpelare:
     during: { Game: [started] }
-    for: [Spelare]
     compose:
       - v: Round scores
         self: playerProfits.playerId
