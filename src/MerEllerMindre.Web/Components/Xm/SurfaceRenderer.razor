@@ -3,7 +3,7 @@
    Field records themselves. Layout: header card (secondary pills, heading, sub, primary
    inline fields) → block-field cards → on-demand <details> → command forms → footer.
    GAME-AGNOSTIC BY CONTRACT: no game name, route or copy may ever appear here. *@
-<div @attributes="WrapperAttrs">
+<div data-surface="@Model.Surface.Name" @attributes="WrapperAttrs">
     <div class="card center">
         @foreach (var pill in Tier(v => v.Secondary).OfType<TextField>())
         {

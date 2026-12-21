@@ -12,9 +12,10 @@ namespace MerEllerMindre.Web.Infrastructure;
 /// MEM split them across three files; the second game doesn't need the ceremony). Registered
 /// as a singleton — the log is process-wide game state.
 ///
-/// The gears fire on a STATE condition (co-located party game, one room, no timer): the reveal
-/// gear resolves the lot the moment the last bid lands; the progression gear (host-paced from
-/// the round-results "next" button) advances to the next lot or ends the auction.
+/// The gear fires on a STATE condition (co-located party game, one room, no timer): the reveal
+/// gear resolves the lot the moment the last bid lands. Progression is host-paced and is no
+/// gear: the round-results "next" button posts AskNextLot or EndAuction like any command
+/// (AuctionSurfaces.Next picks which, ADR 024), and the decider refuses it out of turn (ADR 023).
 /// </summary>
 public sealed class AuctionApplicationService
 {
@@ -57,6 +58,16 @@ public sealed class AuctionApplicationService
             return ExecuteLocked(gameId, command);
     }
 
+    /// <summary>
+    /// A dry run (ADR 024): what the decider would answer to <paramref name="command"/> on
+    /// <paramref name="state"/>, as the name of the rejection, or null when the command would
+    /// be taken. Nothing is appended and nothing is read: the caller holds the folded state it
+    /// is about to draw, so asking costs one Decide and no fold. It is how a surface knows that
+    /// a command would be refused now without repeating the decider's rule.
+    /// </summary>
+    public string? Refusal(AuctionState state, AuctionCommand command) =>
+        Decider.Decide(state, command, _context) is Err refused ? refused.Error.Value!.GetType().Name : null;
+
     /// <summary>Reveal gear: resolve the current lot the moment the last bid lands.</summary>
     public void RunRevealGear(Guid gameId)
     {
@@ -69,21 +80,6 @@ public sealed class AuctionApplicationService
             var i = state.CurrentLotIndex;
             if (state.AllBidsIn(i) && !state.Lots[i].Resolved)
                 ExecuteLocked(gameId, new RevealLot(gameId, i));
-        }
-    }
-
-    /// <summary>Progression gear: once the current lot is resolved, ask the next lot or end.</summary>
-    public Result<AuctionEvent[]> RunNextGear(Guid gameId)
-    {
-        lock (_gate)
-        {
-            var state = Decider.Fold(Stream(gameId));
-            if (state.Phase != AuctionPhase.Started || !state.CurrentLotResolved)
-                return new Ok<AuctionEvent[]>([]);
-
-            return state.HasNextLot
-                ? ExecuteLocked(gameId, new AskNextLot(gameId))
-                : ExecuteLocked(gameId, new EndAuction(gameId));
         }
     }
 

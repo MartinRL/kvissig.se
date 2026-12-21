@@ -14,8 +14,9 @@ namespace MerEllerMindre.Web.Infrastructure;
 /// The gears fire on a STATE condition. Unlike Blindbudet this game has a HARD DEADLINE: the
 /// score gear resolves a round the moment the last solution lands OR the 60 s deadline passes
 /// (driven by the waiting-screen poll and the /state poll), so a round closes even if someone
-/// never submits. The progression gear (host-paced from the round-results "next" button)
-/// advances to the next puzzle or ends the game.
+/// never submits. Progression is host-paced and is no gear: the round-results "next" button
+/// posts AskNextPuzzle or EndGame like any command (TankSurfaces.Next picks which, ADR 024),
+/// and the decider refuses it out of turn (ADR 023).
 /// </summary>
 public sealed class TankApplicationService(TankContext? context = null)
 {
@@ -57,6 +58,16 @@ public sealed class TankApplicationService(TankContext? context = null)
             return ExecuteLocked(gameId, command);
     }
 
+    /// <summary>
+    /// A dry run (ADR 024): what the decider would answer to <paramref name="command"/> on
+    /// <paramref name="state"/>, as the name of the rejection, or null when the command would
+    /// be taken. Nothing is appended and nothing is read: the caller holds the folded state it
+    /// is about to draw, so asking costs one Decide and no fold. It is how a surface knows that
+    /// a command would be refused now without repeating the decider's rule.
+    /// </summary>
+    public string? Refusal(TankState state, TankCommand command) =>
+        Decider.Decide(state, command, _context) is Err refused ? refused.Error.Value!.GetType().Name : null;
+
     /// <summary>Score gear: resolve the current round once all solutions are in OR the deadline passes.</summary>
     public void RunScoreGear(Guid gameId)
     {
@@ -69,21 +80,6 @@ public sealed class TankApplicationService(TankContext? context = null)
             var i = state.CurrentRoundIndex;
             if (!state.Rounds[i].Scored && state.ReadyToScore(i, _context.Now()))
                 ExecuteLocked(gameId, new ScoreRound(gameId, i));
-        }
-    }
-
-    /// <summary>Progression gear: once the current round is scored, ask the next puzzle or end.</summary>
-    public Result<TankEvent[]> RunNextGear(Guid gameId)
-    {
-        lock (_gate)
-        {
-            var state = Decider.Fold(Stream(gameId));
-            if (state.Phase != TankPhase.Started || !state.CurrentRoundScored)
-                return new Ok<TankEvent[]>([]);
-
-            return state.HasNextPuzzle
-                ? ExecuteLocked(gameId, new AskNextPuzzle(gameId))
-                : ExecuteLocked(gameId, new EndGame(gameId));
         }
     }
 

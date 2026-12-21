@@ -17,7 +17,11 @@ namespace MerEllerMindre.Web.Presentation;
 public static class TankSurfaces
 {
     /// <summary>(TankState, viewer) → xm surface name — the fine selection the xm
-    /// during×for lattice deliberately leaves to the concrete stratum (xmlang v0.2).</summary>
+    /// during×for lattice deliberately leaves to the concrete stratum (xmlang v0.2).
+    /// Hand-written still: the resolver's selection default needs the last slice that advanced
+    /// the viewer, which the request path does not have. XmConformanceTests holds this function
+    /// to that default over every situation (ADR 027). A viewer without a persona in the lobby
+    /// does not get here: she is routed to the join form (<see cref="RoutedTo"/>).</summary>
     public static string Select(TankState state, Guid? viewer) =>
         state.Phase switch
         {
@@ -36,8 +40,90 @@ public static class TankSurfaces
         return viewer is { } id && round.Solutions.ContainsKey(id) ? "Väntan" : "Pussel";
     }
 
-    public static XmScreenModel Screen(XmSpec xm, TankRenderContext c)
+    /// <summary>
+    /// WHO SHE IS AND WHERE THE GAME IS: the two facts of an instance the xm resolver asks for
+    /// and neither model holds (ADR 027). The role is the one she has acted in here: the
+    /// opener is the host, a joiner a player, and anybody else has acted in none and is given
+    /// no persona. The position is the phase. Who may send what follows from these two and the
+    /// two documents; this file used to say it by hand (ADR 024) and no longer does.
+    /// </summary>
+    public static XmSituation Situation(Experience x, TankState state, Guid? viewer) =>
+        x.Situation(state.Phase, viewer switch
+        {
+            { } id when id == state.HostPlayerId => "host",
+            { } id when state.IsPlayer(id) => "player",
+            _ => null,
+        });
+
+    /// <summary>
+    /// Is the command rendered to this viewer where the game is, and not refused there by the
+    /// lifecycle: the resolver's answer (<see cref="Experience.MaySend"/>). A surface draws a
+    /// command only to such a viewer and an endpoint executes a posted command only for her,
+    /// so what is drawn and what is taken cannot drift apart. Whether the command would be
+    /// TAKEN now is the decider's answer. A command the documents give to nobody is nobody's
+    /// (ScoreRound is the score gear's).
+    /// </summary>
+    public static bool MaySend(Experience x, TankState state, Guid? viewer, string command) =>
+        x.MaySend(Situation(x, state, viewer), command);
+
+    /// <summary>The same question for a command already formed.</summary>
+    public static bool MaySend(Experience x, TankState state, Guid? viewer, TankCommand command) =>
+        MaySend(x, state, viewer, NameOf(command));
+
+    /// <summary>The viewer as the sender of a command that carries her identity: her id when
+    /// she may send it, else nothing.</summary>
+    public static Guid? Sender(Experience x, TankState state, Guid? viewer, string command) =>
+        MaySend(x, state, viewer, command) ? viewer : null;
+
+    /// <summary>The unidentified viewer (xm, Defaults): the page of the bare form a viewer
+    /// without a persona is routed to here (the join form, while joining is open), or null
+    /// when the resolver puts her on a surface.</summary>
+    public static string? RoutedTo(Experience x, TankState state, Guid? viewer) =>
+        x.RoutedTo(Situation(x, state, viewer)) is nameof(JoinGame) ? JoinPath(state) : null;
+
+    /// <summary>The page of the join form, the bare form of JoinGame.</summary>
+    public static string JoinPath(TankState state) => $"/tank-till-tusen/{state.JoinCode:N}/join";
+
+    /// <summary>The page of the game itself: its shell.</summary>
+    public static string GamePath(TankState state) => $"/tank-till-tusen/{state.JoinCode:N}";
+
+    /// <summary>
+    /// THE SHELL'S OWN RULE (ADR 027, amendment): somebody who already is in the game does
+    /// not join it again. The page she is sent to instead (the game), or null for a viewer
+    /// without a persona, whose join the documents answer. Neither model can say this. The
+    /// join carries a name and no identity, and the documents give the form to everybody who
+    /// holds the player role, the host included; only the shell, which keeps her identity in
+    /// the cookie, knows that this client has joined. Without the rule a second join from the
+    /// same phone replaced that identity: a host stopped being the host, and nobody could start.
+    /// </summary>
+    public static string? AlreadyIn(XmSituation at, TankState state) => at.Viewer is null ? null : GamePath(state);
+
+    /// <summary>The command the host's "next" button sends: AskNextPuzzle while a puzzle
+    /// follows, EndGame after the last (the mutual exclusion on hasNextPuzzle, xm finding 3).
+    /// Used twice: to draw the button, and to form the command the /next route executes.</summary>
+    public static TankCommand Next(TankState state) =>
+        state.HasNextPuzzle ? (TankCommand)new AskNextPuzzle(state.GameId) : new EndGame(state.GameId);
+
+    private static string NameOf(TankCommand command) => command.Value!.GetType().Name;
+
+    /// <summary>
+    /// A command that needs no typed input, as this viewer has it on the surface: nothing when
+    /// the resolver does not render it to her there. Otherwise it is drawn with the document's
+    /// confirm and put to the decider first, a dry run on the state being drawn, and a command
+    /// the decider would refuse now is drawn disabled with the label of that rejection instead
+    /// of being left out.
+    /// </summary>
+    private static IReadOnlyList<CommandModel> Offer(XmSurface surface, TankRenderContext c, TankCommand command)
     {
+        var name = NameOf(command);
+        return c.Experience.Composed(c.At, surface.Name, name)?.Offer(Route(c, name), () => c.Refusal(command)) is { } offered
+            ? [offered]
+            : [];
+    }
+
+    public static XmScreenModel Screen(TankRenderContext c)
+    {
+        var xm = c.Experience.Xm;
         var name = Select(c.State, c.Viewer);
         var surface = xm.Surfaces.Single(s => s.Name == name);
         var labels = xm.Labels["sv"].Elements;
@@ -45,8 +131,9 @@ public static class TankSurfaces
         {
             "LobbyVärd" => LobbyHost(surface, labels, c),
             "LobbySpelare" => LobbyPlayer(surface, labels, c),
-            "Pussel" => throw new InvalidOperationException(
-                "Pussel opts out to the hand-written räknartejp idiom (PuzzleScreen)."),
+            // Drawn here only for a viewer the answer is withheld from; a player gets the
+            // hand-written räknartejp idiom (PuzzleScreen, see TankEndpoints).
+            "Pussel" => Watched(surface, labels, c),
             "Väntan" => Waiting(surface, labels, c),
             "RundresultatVärd" or "RundresultatSpelare" => RoundResults(surface, labels, c),
             _ => Standings(surface, labels, c)
@@ -79,19 +166,19 @@ public static class TankSurfaces
     private static XmScreenModel LobbyHost(
         XmSurface surface, IReadOnlyDictionary<string, XmLabelEntry> labels, TankRenderContext c)
     {
-        var canStart = c.State.Players.Count >= 2;
         var fields = new Dictionary<string, Field>
         {
             ["joinCode"] = new QrField(QrCode.SvgFor(c.JoinUrl), c.JoinUrl, c.ShowJoinUrl),
             ["players"] = LobbyRoster(c, labels),
         };
+        // Always offered. With one player the decider answers NotEnoughPlayers to the dry run
+        // and the command is drawn disabled with that label; the roster's pill has the count.
         return new XmScreenModel(
             surface, fields,
-            canStart ? [new CommandModel("StartGame", labels["StartGame"].Self!, Route(c, "start"))] : [],
+            Offer(surface, c, new StartGame(c.State.GameId)),
             c.Token,
             Heading: labels["LobbyVärd"].Self,
             Sub: "Övriga spelare går med genom att skanna QR-koden.",
-            Footer: canStart ? null : $"Behöver minst 2 spelare · {c.State.Players.Count} ansluten(a)",
             PollPath: StatePath(c, withUrl: c.ShowJoinUrl),
             Steps: HowItWorks);
     }
@@ -107,6 +194,27 @@ public static class TankSurfaces
             Sub: $"Väntar på att {hostName} startar spelet…",
             PollPath: StatePath(c),
             Steps: HowItWorks);
+    }
+
+    /// <summary>
+    /// The puzzle as a viewer is drawn it who may not answer: she has no identity in this game
+    /// (xm "Unidentified viewer": commands withheld). The räknartejp is an idiom built around
+    /// the answer form (finding 5), so without the command the surface is drawn from its view
+    /// alone: the target and the numbers. There is no build to wipe, so it polls and follows
+    /// the game (and the poll closes a round whose deadline has passed, like any other).
+    /// </summary>
+    private static XmScreenModel Watched(
+        XmSurface surface, IReadOnlyDictionary<string, XmLabelEntry> labels, TankRenderContext c)
+    {
+        var i = c.State.CurrentRoundIndex;
+        var puzzle = c.State.Rounds[i].Puzzle;
+        var fields = new Dictionary<string, Field>
+        {
+            ["roundIndex"] = RoundPill(c, i),
+            ["target"] = new TextField(puzzle.Target.ToString(), "answer", Label: labels["Puzzle"].Fields["target"].Self),
+            ["numbers"] = new TextField(string.Join(" · ", puzzle.Numbers)),
+        };
+        return new XmScreenModel(surface, fields, [], c.Token, PollPath: StatePath(c));
     }
 
     /// <summary>players self-highlighting ("du") per the xm self: players.playerId.</summary>
@@ -150,7 +258,6 @@ public static class TankSurfaces
         var i = c.State.CurrentRoundIndex;
         var round = c.State.Rounds[i];
         var view = labels["Round scores"].Fields;
-        var viewerIsHost = c.Viewer == c.State.HostPlayerId;
 
         var fields = new Dictionary<string, Field>
         {
@@ -160,20 +267,12 @@ public static class TankSurfaces
                 FormatSolution(round.Puzzle, round.SampleSolution!), "answer", Label: view["sampleSolution"].Self),
             ["playerResults"] = ResultsTable(c.State, round, c.Viewer),
         };
+        var commands = Offer(surface, c, Next(c.State));
         return new XmScreenModel(
-            surface, fields,
-            viewerIsHost ? [NextCommand(c, labels)] : [],
-            c.Token,
-            Footer: viewerIsHost ? null : "Väntar på att värden går vidare…",
+            surface, fields, commands, c.Token,
+            Footer: commands.Count > 0 ? null : "Väntar på att värden går vidare…",
             PollPath: StatePath(c));
     }
-
-    /// <summary>AskNextPuzzle/EndGame mutual exclusion on hasNextPuzzle (xm finding 3: System
-    /// processors in the model, host buttons in the UI). Both bind to the /next gear route.</summary>
-    private static CommandModel NextCommand(TankRenderContext c, IReadOnlyDictionary<string, XmLabelEntry> labels) =>
-        c.State.HasNextPuzzle
-            ? new CommandModel("AskNextPuzzle", labels["AskNextPuzzle"].Self!, Route(c, "next"))
-            : new CommandModel("EndGame", labels["EndGame"].Self!, Route(c, "next"));
 
     private static TableField ResultsTable(TankState state, PuzzleRound round, Guid? viewer)
     {
@@ -279,8 +378,11 @@ public static class TankSurfaces
         new XmStep("Lägst total vinner.", ""),
     ]);
 
-    private static string Route(TankRenderContext c, string action) =>
-        $"/tank-till-tusen/{c.State.JoinCode:N}/{action}";
+    /// <summary>The route table of the commands this renderer draws: where a command is
+    /// posted. Both progression commands post to the /next gear route (xm finding 3). The
+    /// solution posts from its hand-written idiom (PuzzleScreen).</summary>
+    private static string Route(TankRenderContext c, string command) =>
+        $"/tank-till-tusen/{c.State.JoinCode:N}/" + (command == nameof(StartGame) ? "start" : "next");
 
     private static string StatePath(TankRenderContext c, bool withUrl = false) =>
         $"/tank-till-tusen/{c.State.JoinCode:N}/state{(withUrl ? "?url" : "")}";

@@ -17,20 +17,33 @@ public record TankDeps(
     IAntiforgery Antiforgery,
     Xm.XmCatalog Xm);
 
-/// <summary>Everything a screen fragment needs to render, so RenderState takes one argument.</summary>
+/// <summary>Everything a screen fragment needs to render, so RenderState takes one argument.
+/// Refusal is the dry run (ADR 024): what the decider would answer to a command on this state,
+/// the name of the rejection or null, so that a surface draws a command the decider would
+/// refuse now disabled with its reason, without repeating the decider's rule.</summary>
 public record TankRenderContext(
+    Xm.Experience Experience,
     TankState State,
     Guid? Viewer,
     string Token,
     string JoinUrl,
     DateTimeOffset Now,
-    bool ShowJoinUrl = false);
+    Func<TankCommand, string?> Refusal,
+    bool ShowJoinUrl = false)
+{
+    /// <summary>Who the viewer is and where the game is, as the xm resolver is asked (ADR 027).</summary>
+    public Xmlang.XmSituation At { get; } = TankSurfaces.Situation(Experience, State, Viewer);
+}
 
 /// <summary>
 /// Tänk Till Tusen (Countdown-style number game) HTTP endpoints, mounted under /tank-till-tusen —
 /// parallel to MEM's /games and Blindbudet's /blindbudet, sharing the same static-SSR + htmx-poll
 /// shell, PlayerIdentity cookie and antiforgery. Screens are RazorComponentResult fragments; the
 /// create/join POSTs answer with HX-Redirect. No pack catalog — puzzles are generated per game.
+/// A posted command is executed only for a viewer the surfaces draw it to (TankSurfaces.MaySend:
+/// the answer of the xm resolver, ADR 027): the host for start and next, a player for a solution. A refused post executes nothing
+/// and answers like an accepted one, with the poster's own screen (xm: "a rejected command
+/// re-presents the issuing surface"), as a post without an identity always did.
 /// </summary>
 public static class TankEndpoints
 {
@@ -69,9 +82,12 @@ public static class TankEndpoints
 
     private static IResult PostOpen([FromForm] OpenForm form, [AsParameters] TankDeps d, HttpContext http)
     {
+        if (d.Xm.TankTillTusenExperience.Denial(Xm.Experience.Nowhere, nameof(OpenLobby)) is { } denial)
+            return Results.BadRequest(denial);
+
         var result = d.Svc.Open(new OpenLobby(form.HostName, ParseDifficulty(form.Difficulty), form.RoundCount ?? Decider.DefaultRoundCount));
         if (result is not TankOk ok || ok.Value is not [LobbyOpened opened, ..])
-            return Results.BadRequest(result is Err err ? Describe(err.Error) : "Något gick fel.");
+            return Results.BadRequest(result is Err err ? Xm.Rejections.Copy(d.Xm.TankTillTusen, err.Error.Value) : "Något gick fel.");
 
         d.Identity.SetPlayer(http, opened.GameId, opened.HostPlayerId);
         http.Response.Headers["HX-Redirect"] = $"/tank-till-tusen/{opened.JoinCode:N}";
@@ -80,26 +96,37 @@ public static class TankEndpoints
 
     private static IResult GetJoin(string code, [AsParameters] TankDeps d, HttpContext http)
     {
-        if (Resolve(d.Svc, code) is not var (_, state))
+        if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
 
-        var token = d.Antiforgery.GetAndStoreTokens(http).RequestToken!;
-        var hostName = state.Players.FirstOrDefault(p => p.IsHost)?.Name ?? "";
         // xm defaults contract: JoinGame composes no view, so its form is transformer-defined.
-        var spec = d.Xm.TankTillTusen;
+        // The resolver says whether it is hers and whether the lifecycle takes it where the game
+        // is: after the start it is drawn disabled, with the label of the rejection.
+        var x = d.Xm.TankTillTusenExperience;
+        var at = TankSurfaces.Situation(x, state, d.Identity.GetPlayer(http, gameId));
+        // Somebody who is in the game already is not shown the form: she is sent to the game.
+        if (TankSurfaces.AlreadyIn(at, state) is { } hers)
+            return Results.Redirect(hers);
+        if (x.BareForm(at, nameof(JoinGame)) is not { } form || form.Offer(TankSurfaces.JoinPath(state)) is not { } join)
+            return Results.NotFound("Spelet hittades inte.");
+
+        var hostName = state.Players.FirstOrDefault(p => p.IsHost)?.Name ?? "";
         return new RazorComponentResult<Components.Xm.CommandDefaultPage>(new
         {
-            Title = $"Tänk Till Tusen: {TankSurfaces.Label(spec, "JoinGame")}",
+            Title = $"Tänk Till Tusen: {join.Label}",
             LogoA = "Tänk Till ",
             LogoB = "Tusen",
-            RolePill = TankSurfaces.Label(spec, "JoinGame"),
+            RolePill = join.Label,
             Heading = "Gå med i spelet",
             Sub = $"{hostName} (värd)",
-            PostPath = $"/tank-till-tusen/{state.JoinCode:N}/join",
-            Token = token,
+            PostPath = join.Route,
+            Token = d.Antiforgery.GetAndStoreTokens(http).RequestToken!,
             InputName = "playerName",
-            InputLabel = TankSurfaces.Label(spec, "JoinGame", "playerName"),
-            SubmitLabel = TankSurfaces.Label(spec, "JoinGame"),
+            InputLabel = TankSurfaces.Label(x.Xm, "JoinGame", "playerName"),
+            SubmitLabel = join.Label,
+            form.Surface,
+            Command = join.Name,
+            join.DisabledReason,
         });
     }
 
@@ -108,9 +135,18 @@ public static class TankEndpoints
         if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
 
+        var x = d.Xm.TankTillTusenExperience;
+        var at = TankSurfaces.Situation(x, state, d.Identity.GetPlayer(http, gameId));
+        // Somebody who is in the game already does not join it again: nothing is executed,
+        // her identity stays what it is, and she is sent to the game (TankSurfaces.AlreadyIn).
+        if (TankSurfaces.AlreadyIn(at, state) is { } hers)
+            return Xm.Routed.To(http, hers);
+        if (x.Denial(at, nameof(JoinGame)) is { } denial)
+            return Results.BadRequest(denial);
+
         var result = d.Svc.Execute(gameId, new JoinGame(state.JoinCode, playerName));
         if (result is not TankOk ok || ok.Value is not [PlayerJoined joined, ..])
-            return Results.BadRequest(result is Err err ? Describe(err.Error) : "Något gick fel.");
+            return Results.BadRequest(result is Err err ? Xm.Rejections.Copy(d.Xm.TankTillTusen, err.Error.Value) : "Något gick fel.");
 
         d.Identity.SetPlayer(http, gameId, joined.PlayerId);
         http.Response.Headers["HX-Redirect"] = $"/tank-till-tusen/{state.JoinCode:N}";
@@ -119,8 +155,12 @@ public static class TankEndpoints
 
     private static IResult GetGame(string code, [AsParameters] TankDeps d, HttpContext http)
     {
-        if (Resolve(d.Svc, code) is not var (_, state))
+        if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
+        // The unidentified viewer: the shell is for somebody who is in the game. A viewer
+        // without a persona is sent to the bare form of the command she may send (ADR 027).
+        if (TankSurfaces.RoutedTo(d.Xm.TankTillTusenExperience, state, d.Identity.GetPlayer(http, gameId)) is { } form)
+            return Results.Redirect(form);
         return new RazorComponentResult<TankShell>(new { JoinCode = state.JoinCode, ShowJoinUrl = http.Request.Query.ContainsKey("url") });
     }
 
@@ -134,13 +174,24 @@ public static class TankEndpoints
         return Rendered(d.Svc.Load(gameId), d.Identity.GetPlayer(http, gameId), d, http);
     }
 
-    private static IResult PostStart(string code, [AsParameters] TankDeps d, HttpContext http)
+    private static IResult PostStart(string code, [AsParameters] TankDeps d, HttpContext http) =>
+        Sent(code, d, http, state => new StartGame(state.GameId));
+
+    /// <summary>
+    /// The shared shape of a command that needs no typed input: resolve the game → form the
+    /// command on its state → execute it only for a viewer who may send it → re-render. A
+    /// refused post executes nothing and gets the poster's own screen, like an accepted one.
+    /// </summary>
+    private static IResult Sent(string code, TankDeps d, HttpContext http, Func<TankState, TankCommand> form)
     {
-        if (Resolve(d.Svc, code) is not var (gameId, _))
+        if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
 
-        d.Svc.Execute(gameId, new StartGame(gameId));
-        return Rendered(d.Svc.Load(gameId), d.Identity.GetPlayer(http, gameId), d, http);
+        var viewer = d.Identity.GetPlayer(http, gameId);
+        var command = form(state);
+        if (TankSurfaces.MaySend(d.Xm.TankTillTusenExperience, state, viewer, command))
+            d.Svc.Execute(gameId, command);
+        return Rendered(d.Svc.Load(gameId), viewer, d, http);
     }
 
     private static IResult PostSolution(string code, [FromForm] string solution, [AsParameters] TankDeps d, HttpContext http)
@@ -149,7 +200,7 @@ public static class TankEndpoints
             return Results.NotFound("Spelet hittades inte.");
 
         var viewer = d.Identity.GetPlayer(http, gameId);
-        if (viewer is { } playerId && Parse(solution) is { } parsed)
+        if (TankSurfaces.Sender(d.Xm.TankTillTusenExperience, state, viewer, nameof(SubmitSolution)) is { } playerId && Parse(solution) is { } parsed)
             d.Svc.Execute(gameId, new SubmitSolution(gameId, playerId, state.CurrentRoundIndex, parsed));
 
         // Whether the build was valid or the timer just expired: close the round if it's ready.
@@ -157,14 +208,10 @@ public static class TankEndpoints
         return Rendered(d.Svc.Load(gameId), viewer, d, http);
     }
 
-    private static IResult PostNext(string code, [AsParameters] TankDeps d, HttpContext http)
-    {
-        if (Resolve(d.Svc, code) is not var (gameId, _))
-            return Results.NotFound("Spelet hittades inte.");
-
-        d.Svc.RunNextGear(gameId);
-        return Rendered(d.Svc.Load(gameId), d.Identity.GetPlayer(http, gameId), d, http);
-    }
+    // The command the round results drew for the host is the command that is sent: one
+    // function (TankSurfaces.Next) picks AskNextPuzzle or EndGame for both.
+    private static IResult PostNext(string code, [AsParameters] TankDeps d, HttpContext http) =>
+        Sent(code, d, http, TankSurfaces.Next);
 
     /// <summary>Trust boundary: an unknown/missing nivå falls back to Klassisk (the v1 behavior).</summary>
     private static Difficulty ParseDifficulty(string? value) =>
@@ -195,17 +242,24 @@ public static class TankEndpoints
 
     private static IResult Rendered(TankState state, Guid? viewer, TankDeps d, HttpContext http)
     {
+        var x = d.Xm.TankTillTusenExperience;
+        if (TankSurfaces.RoutedTo(x, state, viewer) is { } form)
+            return Xm.Routed.To(http, form);
+
         var c = new TankRenderContext(
-            state, viewer,
+            x, state, viewer,
             d.Antiforgery.GetAndStoreTokens(http).RequestToken!,
             AbsoluteJoinUrl(http, state.JoinCode),
             d.Svc.Now,
+            command => d.Svc.Refusal(state, command),
             http.Request.Query.ContainsKey("url"));
         // The Pussel surface opts out of the xm renderer: the räknartejp puzzle builder is a
-        // hand-written idiom (xm finding 5). Every other screen is drawn by SurfaceRenderer.
-        return TankSurfaces.Select(c.State, c.Viewer) == "Pussel"
+        // hand-written idiom (xm finding 5), built around the answer. It is for a viewer the
+        // resolver renders the answer to; every other screen, and Pussel for a viewer the
+        // answer is withheld from, is drawn by SurfaceRenderer.
+        return TankSurfaces.Select(c.State, c.Viewer) == "Pussel" && x.Composed(c.At, "Pussel", nameof(SubmitSolution)) is { Drawn: true }
             ? new RazorComponentResult<PuzzleScreen>(new { Model = TankSurfaces.Puzzle(c.State, c.Now, c.Token) })
-            : new RazorComponentResult<Components.Xm.SurfaceRenderer>(new { Model = TankSurfaces.Screen(d.Xm.TankTillTusen, c) });
+            : new RazorComponentResult<Components.Xm.SurfaceRenderer>(new { Model = TankSurfaces.Screen(c) });
     }
 
     private static (Guid GameId, TankState State)? Resolve(TankApplicationService svc, string code)
@@ -215,18 +269,4 @@ public static class TankEndpoints
         var gameId = svc.ResolveJoinCode(joinCode);
         return gameId is null ? null : (gameId.Value, svc.Load(gameId.Value));
     }
-
-    private static string Describe(TankError error) => error switch
-    {
-        GameNotFound => "Spelet hittades inte.",
-        GameAlreadyStarted => "Spelet har redan startat.",
-        NameAlreadyTaken => "Namnet är upptaget.",
-        NotEnoughPlayers => "Det behövs minst 2 spelare.",
-        AlreadySubmitted => "Du har redan låst ett svar på det här pusslet.",
-        RoundAlreadyScored => "Pusslet är redan avslöjat.",
-        DeadlinePassed => "Tiden är ute för det här pusslet.",
-        InvalidSolution => "Ogiltigt svar.",
-        NotReadyToScore => "Alla har inte svarat än.",
-        RoundCountOutOfRange => "Välj mellan 4 och 21 pussel."
-    };
 }

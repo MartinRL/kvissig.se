@@ -22,20 +22,33 @@ public record GameDeps(
     IAntiforgery Antiforgery,
     Xm.XmCatalog Xm);
 
-/// <summary>Everything a screen fragment needs to render, so RenderState takes one argument.</summary>
+/// <summary>Everything a screen fragment needs to render, so RenderState takes one argument.
+/// Refusal is the dry run (ADR 024): what the decider would answer to a command on this state,
+/// the name of the rejection or null, so that a surface draws a command the decider would
+/// refuse now disabled with its reason, without repeating the decider's rule.</summary>
 public record RenderContext(
+    Xm.Experience Experience,
     GameState State,
     Guid? Viewer,
     string Token,
     string JoinUrl,
     Func<string, string?> ResolveLogo,
-    bool ShowJoinUrl = false);
+    Func<GameCommand, string?> Refusal,
+    bool ShowJoinUrl = false)
+{
+    /// <summary>Who the viewer is and where the game is, as the xm resolver is asked (ADR 027).</summary>
+    public Xmlang.XmSituation At { get; } = GameSurfaces.Situation(Experience, State, Viewer);
+}
 
 /// <summary>
 /// All game HTTP endpoints. POSTs require the antiforgery token (htmx posts the hidden form
 /// field); GET pages mint + store it. Player identity is a per-game encrypted cookie. Screens
 /// are returned as RazorComponentResult fragments (static SSR) swapped into #screen by htmx;
 /// the create/join POSTs answer with HX-Redirect to the lobby shell instead.
+/// A posted command is executed only for a viewer the surfaces draw it to (GameSurfaces.MaySend:
+/// the answer of the xm resolver, ADR 027): the host for start and next, a player for a direction or a difference. A refused post executes nothing
+/// and answers like an accepted one, with the poster's own screen (xm: "a rejected command
+/// re-presents the issuing surface"), as a post without an identity always did.
 /// </summary>
 public static class GameEndpoints
 {
@@ -117,9 +130,12 @@ public static class GameEndpoints
 
     private static IResult PostGame([FromForm] OpenForm form, [AsParameters] GameDeps d, HttpContext http)
     {
+        if (d.Xm.MerEllerMindreExperience.Denial(Xm.Experience.Nowhere, nameof(OpenLobby)) is { } denial)
+            return Results.BadRequest(denial);
+
         var result = d.Svc.Open(new OpenLobby(form.HostName, form.QuestionPackId, form.RoundCount ?? Decider.DefaultRoundCount(form.QuestionPackId)));
         if (result is not DomainOk ok || ok.Value is not [LobbyOpened opened, ..])
-            return Results.BadRequest(result is Err err ? Describe(err.Error) : "Något gick fel.");
+            return Results.BadRequest(result is Err err ? Xm.Rejections.Copy(d.Xm.MerEllerMindre, err.Error.Value) : "Något gick fel.");
 
         d.Identity.SetPlayer(http, opened.GameId, opened.HostPlayerId);
         http.Response.Headers["HX-Redirect"] = $"/games/{opened.JoinCode:N}";
@@ -128,26 +144,37 @@ public static class GameEndpoints
 
     private static IResult GetJoin(string code, [AsParameters] GameDeps d, HttpContext http)
     {
-        if (Resolve(d.Svc, code) is not var (_, state))
+        if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
 
-        var token = d.Antiforgery.GetAndStoreTokens(http).RequestToken!;
-        var hostName = state.Players.FirstOrDefault(p => p.IsHost)?.Name ?? "";
         // xm defaults contract: JoinGame composes no view, so its form is transformer-defined.
-        var spec = d.Xm.MerEllerMindre;
+        // The resolver says whether it is hers and whether the lifecycle takes it where the game
+        // is: after the start it is drawn disabled, with the label of the rejection.
+        var x = d.Xm.MerEllerMindreExperience;
+        var at = GameSurfaces.Situation(x, state, d.Identity.GetPlayer(http, gameId));
+        // Somebody who is in the game already is not shown the form: she is sent to the game.
+        if (GameSurfaces.AlreadyIn(at, state) is { } hers)
+            return Results.Redirect(hers);
+        if (x.BareForm(at, nameof(JoinGame)) is not { } form || form.Offer(GameSurfaces.JoinPath(state)) is not { } join)
+            return Results.NotFound("Spelet hittades inte.");
+
+        var hostName = state.Players.FirstOrDefault(p => p.IsHost)?.Name ?? "";
         return new RazorComponentResult<Components.Xm.CommandDefaultPage>(new
         {
-            Title = $"Mer eller Mindre: {GameSurfaces.Label(spec, "JoinGame")}",
+            Title = $"Mer eller Mindre: {join.Label}",
             LogoA = "Mer eller ",
             LogoB = "Mindre",
-            RolePill = GameSurfaces.Label(spec, "JoinGame"),
+            RolePill = join.Label,
             Heading = "Gå med i spelet",
             Sub = $"{hostName} (värd)",
-            PostPath = $"/games/{state.JoinCode:N}/join",
-            Token = token,
+            PostPath = join.Route,
+            Token = d.Antiforgery.GetAndStoreTokens(http).RequestToken!,
             InputName = "playerName",
-            InputLabel = GameSurfaces.Label(spec, "JoinGame", "playerName"),
-            SubmitLabel = GameSurfaces.Label(spec, "JoinGame"),
+            InputLabel = GameSurfaces.Label(x.Xm, "JoinGame", "playerName"),
+            SubmitLabel = join.Label,
+            form.Surface,
+            Command = join.Name,
+            join.DisabledReason,
         });
     }
 
@@ -156,9 +183,18 @@ public static class GameEndpoints
         if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
 
+        var x = d.Xm.MerEllerMindreExperience;
+        var at = GameSurfaces.Situation(x, state, d.Identity.GetPlayer(http, gameId));
+        // Somebody who is in the game already does not join it again: nothing is executed,
+        // her identity stays what it is, and she is sent to the game (GameSurfaces.AlreadyIn).
+        if (GameSurfaces.AlreadyIn(at, state) is { } hers)
+            return Xm.Routed.To(http, hers);
+        if (x.Denial(at, nameof(JoinGame)) is { } denial)
+            return Results.BadRequest(denial);
+
         var result = d.Svc.Execute(gameId, new JoinGame(state.JoinCode, playerName));
         if (result is not DomainOk ok || ok.Value is not [PlayerJoined joined, ..])
-            return Results.BadRequest(result is Err err ? Describe(err.Error) : "Något gick fel.");
+            return Results.BadRequest(result is Err err ? Xm.Rejections.Copy(d.Xm.MerEllerMindre, err.Error.Value) : "Något gick fel.");
 
         d.Identity.SetPlayer(http, gameId, joined.PlayerId);
         http.Response.Headers["HX-Redirect"] = $"/games/{state.JoinCode:N}";
@@ -167,8 +203,12 @@ public static class GameEndpoints
 
     private static IResult GetGame(string code, [AsParameters] GameDeps d, HttpContext http)
     {
-        if (Resolve(d.Svc, code) is not var (_, state))
+        if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
+        // The unidentified viewer: the shell is for somebody who is in the game. A viewer
+        // without a persona is sent to the bare form of the command she may send (ADR 027).
+        if (GameSurfaces.RoutedTo(d.Xm.MerEllerMindreExperience, state, d.Identity.GetPlayer(http, gameId)) is { } form)
+            return Results.Redirect(form);
         return new RazorComponentResult<GameShell>(new { JoinCode = state.JoinCode, ShowJoinUrl = http.Request.Query.ContainsKey("url") });
     }
 
@@ -179,45 +219,63 @@ public static class GameEndpoints
         return Rendered(state, d.Identity.GetPlayer(http, gameId), d, http);
     }
 
-    private static IResult PostStart(string code, [AsParameters] GameDeps d, HttpContext http)
-    {
-        if (Resolve(d.Svc, code) is not var (gameId, _))
-            return Results.NotFound("Spelet hittades inte.");
+    private static IResult PostStart(string code, [AsParameters] GameDeps d, HttpContext http) =>
+        Sent(code, d, http, state => new StartGame(state.GameId));
 
-        d.Svc.Execute(gameId, new StartGame(gameId));
-        return Rendered(d.Svc.Load(gameId), d.Identity.GetPlayer(http, gameId), d, http);
-    }
-
-    /// <summary>The shared guess-post shape: resolve game → identify viewer → submit → re-render.
-    /// The two stages differ only in how the form value parses into a command + gear.</summary>
-    private static IResult PostGuess(string code, GameDeps d, HttpContext http, Action<Guid, Guid> submit)
+    /// <summary>
+    /// The shared shape of a command that needs no typed input: resolve the game → form the
+    /// command on its state → execute it only for a viewer who may send it → re-render. A
+    /// refused post executes nothing and gets the poster's own screen, like an accepted one.
+    /// </summary>
+    private static IResult Sent(string code, GameDeps d, HttpContext http, Func<GameState, GameCommand> form)
     {
-        if (Resolve(d.Svc, code) is not var (gameId, _))
+        if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
 
         var viewer = d.Identity.GetPlayer(http, gameId);
-        if (viewer is { } playerId)
-            submit(gameId, playerId);
+        var command = form(state);
+        if (GameSurfaces.MaySend(d.Xm.MerEllerMindreExperience, state, viewer, command))
+            d.Svc.Execute(gameId, command);
+        return Rendered(d.Svc.Load(gameId), viewer, d, http);
+    }
+
+    /// <summary>One of the two answers to a question: the command it is, and how its form
+    /// value is parsed and submitted for (gameId, playerId).</summary>
+    private sealed record Guess(string Command, Action<Guid, Guid> Submit);
+
+    /// <summary>The shared guess-post shape: resolve game → the viewer as its sender → submit →
+    /// re-render. The two stages differ only in how the form value parses into a command + gear.</summary>
+    private static IResult PostGuess(string code, GameDeps d, HttpContext http, Guess guess)
+    {
+        if (Resolve(d.Svc, code) is not var (gameId, state))
+            return Results.NotFound("Spelet hittades inte.");
+
+        var viewer = d.Identity.GetPlayer(http, gameId);
+        if (GameSurfaces.Sender(d.Xm.MerEllerMindreExperience, state, viewer, guess.Command) is { } playerId)
+            guess.Submit(gameId, playerId);
         return Rendered(d.Svc.Load(gameId), viewer, d, http);
     }
 
     private static IResult PostDirection(string code, [FromForm] string direction, [AsParameters] GameDeps d, HttpContext http) =>
-        PostGuess(code, d, http, (gameId, playerId) =>
+        PostGuess(code, d, http, new Guess(nameof(SubmitDirection), (gameId, playerId) =>
         {
             if (!Enum.TryParse<Direction>(direction, out var dir))
                 return;
             d.Svc.Execute(gameId, new SubmitDirection(gameId, playerId, dir));
             d.Svc.RunRevealDirectionGear(gameId);
-        });
+        }));
 
-    // Mellansteg → slider: render the stage-2 question once the direction is revealed.
+    // Mellansteg → slider: render the stage-2 question once the direction is revealed, to a
+    // viewer who may answer it. Anybody else gets her own screen for the state as it is.
     private static IResult GetDifference(string code, [AsParameters] GameDeps d, HttpContext http)
     {
         if (Resolve(d.Svc, code) is not var (gameId, state))
             return Results.NotFound("Spelet hittades inte.");
 
-        if (!ReadyForDifference(state))
-            return Rendered(state, viewer: null, d, http);
+        var viewer = d.Identity.GetPlayer(http, gameId);
+        var x = d.Xm.MerEllerMindreExperience;
+        if (!ReadyForDifference(state) || x.Composed(GameSurfaces.Situation(x, state, viewer), "Skillnadsfråga", nameof(SubmitDifference)) is not { Drawn: true })
+            return Rendered(state, viewer, d, http);
 
         var token = d.Antiforgery.GetAndStoreTokens(http).RequestToken!;
         return new RazorComponentResult<QuestionScreen>(new { Model = GameSurfaces.Question(state, token, QuestionStage.Difference, d.Logos.UrlFor) });
@@ -231,22 +289,18 @@ public static class GameEndpoints
     }
 
     private static IResult PostDifference(string code, [FromForm] string guessedDifference, [AsParameters] GameDeps d, HttpContext http) =>
-        PostGuess(code, d, http, (gameId, playerId) =>
+        PostGuess(code, d, http, new Guess(nameof(SubmitDifference), (gameId, playerId) =>
         {
             if (!decimal.TryParse(guessedDifference, NumberStyles.Number, CultureInfo.InvariantCulture, out var diff))
                 return;
             d.Svc.Execute(gameId, new SubmitDifference(gameId, playerId, diff));
             d.Svc.RunScoreDifferenceGear(gameId);
-        });
+        }));
 
-    private static IResult PostNext(string code, [AsParameters] GameDeps d, HttpContext http)
-    {
-        if (Resolve(d.Svc, code) is not var (gameId, _))
-            return Results.NotFound("Spelet hittades inte.");
-
-        d.Svc.RunProgressionGear(gameId);
-        return Rendered(d.Svc.Load(gameId), d.Identity.GetPlayer(http, gameId), d, http);
-    }
+    // The command the round results drew for the host is the command that is sent: one
+    // function (GameSurfaces.Next) picks AskNextQuestion or EndGame for both.
+    private static IResult PostNext(string code, [AsParameters] GameDeps d, HttpContext http) =>
+        Sent(code, d, http, GameSurfaces.Next);
 
     /// <summary>
     /// The absolute join URL the host's QR encodes. Behind fly's edge ForwardedHeaders makes
@@ -257,20 +311,27 @@ public static class GameEndpoints
 
     private static IResult Rendered(GameState state, Guid? viewer, GameDeps d, HttpContext http)
     {
+        var x = d.Xm.MerEllerMindreExperience;
+        if (GameSurfaces.RoutedTo(x, state, viewer) is { } form)
+            return Xm.Routed.To(http, form);
+
         var c = new RenderContext(
-            state, viewer,
+            x, state, viewer,
             d.Antiforgery.GetAndStoreTokens(http).RequestToken!,
             AbsoluteJoinUrl(http, state.JoinCode),
             d.Logos.UrlFor,
+            command => d.Svc.Refusal(state, command),
             http.Request.Query.ContainsKey("url"));
         // Riktningsfråga + Riktningsavslöjande opt out of the xm renderer: the ▲/▼ picker and
-        // the mellansteg tap-through are hand-written idioms (xm findings 5 + 8). Every other
-        // screen is drawn by SurfaceRenderer.
+        // the mellansteg tap-through are hand-written idioms (xm findings 5 + 8), built around
+        // the answer. They are for a viewer the resolver renders the answer to (the tap-through
+        // leads to Skillnadsfråga, so it is hers who is drawn the difference there); every other
+        // screen, and these two for a viewer the answer is withheld from, is drawn by SurfaceRenderer.
         return GameSurfaces.Select(c.State, c.Viewer) switch
         {
-            "Riktningsfråga" => new RazorComponentResult<QuestionScreen>(new { Model = GameSurfaces.Question(c.State, c.Token, QuestionStage.Direction, c.ResolveLogo) }),
-            "Riktningsavslöjande" => new RazorComponentResult<DirectionResultsScreen>(new { Model = GameSurfaces.DirectionResults(c.State, c.Viewer, c.ResolveLogo) }),
-            _ => new RazorComponentResult<Components.Xm.SurfaceRenderer>(new { Model = GameSurfaces.Screen(d.Xm.MerEllerMindre, c) }),
+            "Riktningsfråga" when x.Composed(c.At, "Riktningsfråga", nameof(SubmitDirection)) is { Drawn: true } => new RazorComponentResult<QuestionScreen>(new { Model = GameSurfaces.Question(c.State, c.Token, QuestionStage.Direction, c.ResolveLogo) }),
+            "Riktningsavslöjande" when x.Composed(c.At, "Skillnadsfråga", nameof(SubmitDifference)) is { Drawn: true } => new RazorComponentResult<DirectionResultsScreen>(new { Model = GameSurfaces.DirectionResults(c.State, c.Viewer, c.ResolveLogo) }),
+            _ => new RazorComponentResult<Components.Xm.SurfaceRenderer>(new { Model = GameSurfaces.Screen(c) }),
         };
     }
 
@@ -281,24 +342,4 @@ public static class GameEndpoints
         var gameId = svc.ResolveJoinCode(joinCode);
         return gameId is null ? null : (gameId.Value, svc.Load(gameId.Value));
     }
-
-    private static string Describe(GameError error) => error switch
-    {
-        GameNotFound => "Spelet hittades inte.",
-        GameAlreadyStarted => "Omgången har redan startat.",
-        NameAlreadyTaken => "Namnet är upptaget.",
-        NotEnoughPlayers => "Det behövs minst 2 spelare.",
-        QuestionPackNotFound => "Frågepaketet hittades inte.",
-        GameNotStarted => "Omgången har inte startat.",
-        PlayerNotInGame => "Du är inte med i spelet.",
-        AlreadySubmittedDirection => "Du har redan svarat mer eller mindre.",
-        AlreadySubmittedDifference => "Du har redan gissat skillnaden.",
-        DirectionNotRevealed => "Mer eller mindre är inte avslöjat än.",
-        DifferenceOutOfRange => "Ogiltig gissning.",
-        NotAllDirectionsIn => "Alla har inte svarat mer eller mindre än.",
-        DirectionAlreadyRevealed => "Mer eller mindre är redan avslöjat.",
-        NotAllDifferencesIn => "Alla har inte gissat än.",
-        QuestionAlreadyScored => "Frågan är redan rättad.",
-        RoundCountOutOfRange => "Välj mellan 4 och 21 frågor."
-    };
 }

@@ -1,24 +1,37 @@
 @* One composed command as an hx-post form. The interpreter renders the FORM only —
-   endpoints, binding records and Decider dispatch stay hand-written (D3 residue). *@
+   endpoints, binding records and Decider dispatch stay hand-written (D3 residue).
+   confirm: hx-confirm makes htmx ask with the platform's own confirmation before it issues
+   the request, and Razor leaves the attribute out when the command asks for none.
+   A command the decider would refuse now is drawn disabled with the rejection's label beneath
+   it, never left out (xm Enablement; ADR 024). *@
 @if (Model.Input == CommandInput.Keypad)
 {
     <div class="card">
-        <form hx-post="@Model.Route" hx-target="#screen" hx-swap="innerHTML">
+        <form data-command="@Model.Name" hx-post="@Model.Route" hx-target="#screen" hx-swap="innerHTML" hx-confirm="@Model.Confirm">
             <input type="hidden" name="__RequestVerificationToken" value="@Token" />
             <KeypadInput Label="@Model.InputLabel" Unit="@Model.Unit" />
-            <button type="submit" class="btn" style="margin-top:1.5rem">@Model.Label</button>
+            <button type="submit" class="btn" style="margin-top:1.5rem" disabled="@Disabled" aria-describedby="@ReasonId">@Model.Label</button>
         </form>
     </div>
 }
 else
 {
-    <form hx-post="@Model.Route" hx-target="#screen" hx-swap="innerHTML">
+    <form data-command="@Model.Name" hx-post="@Model.Route" hx-target="#screen" hx-swap="innerHTML" hx-confirm="@Model.Confirm">
         <input type="hidden" name="__RequestVerificationToken" value="@Token" />
-        <button type="submit" class="btn">@Model.Label</button>
+        <button type="submit" class="btn" disabled="@Disabled" aria-describedby="@ReasonId">@Model.Label</button>
     </form>
+}
+@if (Disabled)
+{
+    <p class="muted center" id="@ReasonId">@Model.DisabledReason</p>
 }
 
 @code {
     [Parameter] public required CommandModel Model { get; set; }
     [Parameter] public required string Token { get; set; }
+
+    private bool Disabled => Model.DisabledReason is not null;
+
+    /// <summary>Ties the reason to the button for a screen reader; absent when enabled.</summary>
+    private string? ReasonId => Disabled ? $"why-not-{Model.Name}" : null;
 }

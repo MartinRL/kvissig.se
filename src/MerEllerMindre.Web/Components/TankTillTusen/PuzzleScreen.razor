@@ -5,7 +5,7 @@
    auto-locks on expiry; the SERVER owns the real deadline (rejects late builds after a short
    grace, scores non-submitters 100). Interactive, so it does NOT poll: locking swaps in the
    Waiting screen. *@
-<div class="tank-puzzle">
+<div class="tank-puzzle" data-surface="Pussel">
     <div class="card">
         <div class="toprow">
             <span class="pill">Pussel @Model.RoundNumber / @Model.TotalRounds · Tänk Till Tusen</span>
@@ -23,7 +23,7 @@
 
         <p class="status" id="status">Tryck ett tal, ett räknesätt, sen ett tal till. Varje rad blir ett nytt tal.</p>
 
-        <form hx-post="@($"/tank-till-tusen/{Model.JoinCode:N}/solution")" hx-target="#screen" hx-swap="innerHTML">
+        <form data-command="SubmitSolution" hx-post="@($"/tank-till-tusen/{Model.JoinCode:N}/solution")" hx-target="#screen" hx-swap="innerHTML">
             <input type="hidden" name="__RequestVerificationToken" value="@Model.AntiforgeryToken" />
             <input type="hidden" name="solution" id="solutionInput" value="" />
             <div class="row">

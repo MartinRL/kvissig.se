@@ -7,13 +7,13 @@
    submitting swaps in the Waiting screen. *@
 @if (Model.Stage == QuestionStage.Direction)
 {
-    <div class="card">
+    <div class="card" data-surface="Riktningsfråga">
         <div class="brand" style="margin-bottom:1rem">
             <span class="pill">Fråga @Model.QuestionNumber / @Model.TotalQuestions · Mer eller Mindre</span>
         </div>
         <h1>@Model.QuestionText</h1>
 
-        <form hx-post="@($"/games/{Model.JoinCode:N}/direction")" hx-target="#screen" hx-swap="innerHTML">
+        <form data-command="SubmitDirection" hx-post="@($"/games/{Model.JoinCode:N}/direction")" hx-target="#screen" hx-swap="innerHTML">
             <input type="hidden" name="__RequestVerificationToken" value="@Model.AntiforgeryToken" />
             <input type="hidden" name="direction" id="dirInput" value="Mer" />
 
@@ -50,14 +50,14 @@
 }
 else
 {
-    <div class="card">
+    <div class="card" data-surface="Skillnadsfråga">
         <div class="brand" style="margin-bottom:1rem">
             <span class="pill">Fråga @Model.QuestionNumber / @Model.TotalQuestions · skillnad</span>
         </div>
         <h1>@Model.QuestionText</h1>
         <p class="answer">@if (MerLogo is not null) { <img class="logoimg" src="@MerLogo" alt="@MerItem" /> } <span class="mer">@MerItem</span> är <span class="mer">MER</span>.</p>
 
-        <form hx-post="@($"/games/{Model.JoinCode:N}/difference")" hx-target="#screen" hx-swap="innerHTML">
+        <form data-command="SubmitDifference" hx-post="@($"/games/{Model.JoinCode:N}/difference")" hx-target="#screen" hx-swap="innerHTML">
             <input type="hidden" name="__RequestVerificationToken" value="@Model.AntiforgeryToken" />
             <input type="hidden" name="guessedDifference" id="diffInput" value="0" />
 

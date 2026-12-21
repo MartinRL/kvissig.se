@@ -8,14 +8,20 @@ public enum CommandInput { None, Keypad }
 
 /// <summary>A composed command materialized for rendering: its xm $self label, the
 /// hand-written endpoint route it posts to, and its input idiom. The interpreter renders
-/// the FORM only — binding records, endpoints and Decider dispatch stay hand-written.</summary>
+/// the FORM only — binding records, endpoints and Decider dispatch stay hand-written.
+/// Confirm is the assent question of a command composed with <c>confirm: true</c>, asked
+/// before the command is sent. DisabledReason is the label of the rejection the decider
+/// would answer now: the command is drawn, disabled, with that text beneath it (never hidden
+/// by state alone). Both come from the document, through <see cref="ComposedCommand.Offer"/> (ADR 024, ADR 027).</summary>
 public sealed record CommandModel(
     string Name,
     string Label,
     string Route,
     CommandInput Input = CommandInput.None,
     string? InputLabel = null,
-    string? Unit = null);
+    string? Unit = null,
+    string? Confirm = null,
+    string? DisabledReason = null);
 
 /// <summary>
 /// Everything SurfaceRenderer needs for one screen: the xm surface (composition order,

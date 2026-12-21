@@ -33,13 +33,13 @@ model: blindbudet.em.yaml
 
 personas:
   Värd:
-    role: 🧑‍🏫 host
+    roles: [🧑‍🏫 host, 🧑‍🎓 Player]   # the host also plays: one person in two capacities
     props:
       goal: open and start the auction, drive the reveal pacing — and play along
       device: phone in hand
       context: co-located party, one room, everyone on their own screen
   Spelare:
-    role: 🧑‍🎓 Player
+    roles: [🧑‍🎓 Player]
     props:
       goal: join via QR/link, estimate under hidden information without overbidding
       device: phone in hand
@@ -66,8 +66,7 @@ surfaces:
           on-demand: [gameId]
       - c: StartAuction
         prominence: primary
-        confirm: true
-        then: Budgivning
+        confirm: true          # a consequence to others: joining closes at the start (ADR 024)
 
   LobbySpelare:
     during: { Game: [lobby] }
@@ -92,6 +91,11 @@ surfaces:
 
   Väntan:
     during: { Game: [started] }
+    # For the two who can have bid (the host also plays). The heading tells the viewer that her
+    # bid is placed, so the surface is not for nobody in particular: a viewer without a persona
+    # has placed none, and without this line the selection default gave her this surface as
+    # soon as anybody had bid (ADR 027, amendment).
+    for: [Värd, Spelare]
     compose:
       - v: Bid progress
         # identity lives in the id lists themselves; the viewer is by construction in
@@ -114,12 +118,8 @@ surfaces:
           on-demand: [gameId]
       - c: AskNextLot        # see finding 3: System processor in the EM, host button in the UI
         prominence: primary
-        confirm: true
-        then: Budgivning
       - c: EndAuction        # see finding 3
         prominence: primary
-        confirm: true
-        then: Slutställning
 
   RundresultatSpelare:
     during: { Game: [started] }
@@ -170,7 +170,9 @@ labels:
     JoinAuction:
       $self: Gå med
       playerName: Ditt namn
-    StartAuction: Starta auktion
+    StartAuction:
+      $self: Starta auktion
+      $confirm: "Starta auktionen? Sedan kan ingen fler gå med."   # the assent asked before the command is sent
     PlaceBid:
       $self: Lägg bud!
       amount: Ditt bud
@@ -196,6 +198,27 @@ labels:
     LobbySpelare: Du är med! 🎉
     Väntan: Ditt bud är lagt ✓
     Slutställning: Slutställning
+    # rejections: what a refused command answers, keyed by the rejection's name (ADR 023).
+    # String form only. Every rejection the Event Model declares has one: XmCatalog
+    # refuses to start otherwise, and so does RejectionLabelTests.
+    AuctionPackNotFound: Leken hittades inte.
+    AuctionPackEmpty: Leken har inga budrundor.
+    AuctionNotFound: Auktionen hittades inte.
+    AuctionAlreadyExists: Auktionen finns redan.
+    AuctionAlreadyStarted: Auktionen har redan startat.
+    AuctionNotStarted: Auktionen har inte startat.
+    AuctionAlreadyEnded: Auktionen är redan slut.
+    NameAlreadyTaken: Namnet är upptaget.
+    NotEnoughPlayers: Det behövs minst 2 spelare.
+    PlayerNotInAuction: Du är inte med i auktionen.
+    BidNegative: Budet kan inte vara negativt.
+    AlreadyBid: Du har redan lagt ett bud i den här budrundan.
+    LotAlreadyResolved: Budrundan är redan avslöjad.
+    NotCurrentLot: Det är inte den budrundan som pågår.
+    NotAllBidsIn: Alla har inte lagt bud än.
+    LotNotResolved: Budrundan är inte avslöjad än.
+    NoNextLot: Det finns inga fler budrundor.
+    LotsRemain: Det finns budrundor kvar.
     # personas
     Värd: Värd
     Spelare: Spelare

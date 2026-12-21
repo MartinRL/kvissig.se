@@ -130,7 +130,7 @@ public sealed class TankEndpointsTests : IClassFixture<TestAppFactory>
         state.Should().Contain("Skanna för att gå med");
         state.Should().Contain("<svg");                            // a real, scannable QR is rendered
         state.Should().Contain($"/tank-till-tusen/{code}/join");   // encoding the absolute join URL
-        state.Should().Contain("Behöver minst 2 spelare");
+        state.Should().Contain("Det behövs minst 2 spelare.");                // start is drawn disabled, with its reason
     }
 
     [Fact]
@@ -145,6 +145,7 @@ public sealed class TankEndpointsTests : IClassFixture<TestAppFactory>
         (await State(player, code)).Should().Contain("Du är med! 🎉");
         var hostLobby = await State(host, code);
         hostLobby.Should().Contain("Starta spel");
+        hostLobby.Should().NotContain("Det behövs minst 2 spelare.");
         hostLobby.Should().Contain("Nils");
     }
 

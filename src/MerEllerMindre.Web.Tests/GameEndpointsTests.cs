@@ -203,17 +203,20 @@ public class GameEndpointsTests : IClassFixture<TestAppFactory>
     }
 
     [Fact]
-    public async Task HostSeesStartOnlyAfterASecondPlayerJoins()
+    public async Task HostCanStartOnlyAfterASecondPlayerJoins()
     {
         var host = NewClient();
         var code = await CreateGame(host);
 
-        (await State(host, code)).Should().Contain("Behöver minst 2 spelare");
+        var alone = await State(host, code);
+        alone.Should().Contain("Starta omgång");           // drawn, disabled: never hidden by state alone
+        alone.Should().Contain("Det behövs minst 2 spelare.");
 
         await Join(NewClient(), code, "Nils");
 
         var afterJoin = await State(host, code);
         afterJoin.Should().Contain("Starta omgång");
+        afterJoin.Should().NotContain("Det behövs minst 2 spelare.");
         afterJoin.Should().Contain("Nils");
     }
 

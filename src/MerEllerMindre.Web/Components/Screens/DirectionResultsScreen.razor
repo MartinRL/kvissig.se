@@ -3,7 +3,7 @@
    between the two stages — it shows who called the direction right and the running total so far.
    Self-paced per player: tap "Fortsätt" to GET the stage-2 slider. Does NOT poll; the player
    advances themselves. *@
-<div class="card center">
+<div class="card center" data-surface="Riktningsavslöjande">
     <span class="pill">Fråga @Model.QuestionNumber / @Model.TotalQuestions · mer eller mindre avslöjat</span>
     <h1 style="margin-top:.6rem">@Model.QuestionText</h1>
     <p class="answer">@if (Model.MerLogo is not null) { <img class="logoimg" src="@Model.MerLogo" alt="@Model.MerItem" /> } <span class="mer">@Model.MerItem</span> är <span class="mer">MER</span> än @if (Model.MindreLogo is not null) { <img class="logoimg" src="@Model.MindreLogo" alt="@Model.MindreItem" /> } @Model.MindreItem</p>

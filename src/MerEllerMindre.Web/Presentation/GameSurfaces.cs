@@ -19,7 +19,11 @@ namespace MerEllerMindre.Web.Presentation;
 public static class GameSurfaces
 {
     /// <summary>(GameState, viewer) → xm surface name — the fine selection the xm
-    /// during×for lattice deliberately leaves to the concrete stratum (xmlang v0.2).</summary>
+    /// during×for lattice deliberately leaves to the concrete stratum (xmlang v0.2).
+    /// Hand-written still: the resolver's selection default needs the last slice that advanced
+    /// the viewer, which the request path does not have. XmConformanceTests holds this function
+    /// to that default over every situation (ADR 027). A viewer without a persona in the lobby
+    /// does not get here: she is routed to the join form (<see cref="RoutedTo"/>).</summary>
     public static string Select(GameState state, Guid? viewer) =>
         state.Phase switch
         {
@@ -42,8 +46,90 @@ public static class GameSurfaces
         return viewer is { } pid && round.Differences.ContainsKey(pid) ? "Väntan" : "Riktningsavslöjande";
     }
 
-    public static XmScreenModel Screen(XmSpec xm, RenderContext c)
+    /// <summary>
+    /// WHO SHE IS AND WHERE THE GAME IS: the two facts of an instance the xm resolver asks for
+    /// and neither model holds (ADR 027). The role is the one she has acted in here: the
+    /// opener is the host, a joiner a player, and anybody else has acted in none and is given
+    /// no persona. The position is the phase. Who may send what follows from these two and the
+    /// two documents; this file used to say it by hand (ADR 024) and no longer does.
+    /// </summary>
+    public static XmSituation Situation(Experience x, GameState state, Guid? viewer) =>
+        x.Situation(state.Phase, viewer switch
+        {
+            { } id when id == state.HostPlayerId => "host",
+            { } id when state.Players.Any(p => p.PlayerId == id) => "player",
+            _ => null,
+        });
+
+    /// <summary>
+    /// Is the command rendered to this viewer where the game is, and not refused there by the
+    /// lifecycle: the resolver's answer (<see cref="Experience.MaySend"/>). A surface draws a
+    /// command only to such a viewer and an endpoint executes a posted command only for her,
+    /// so what is drawn and what is taken cannot drift apart. Whether the command would be
+    /// TAKEN now is the decider's answer. A command the documents give to nobody is nobody's
+    /// (RevealDirection and ScoreDifference are the gears').
+    /// </summary>
+    public static bool MaySend(Experience x, GameState state, Guid? viewer, string command) =>
+        x.MaySend(Situation(x, state, viewer), command);
+
+    /// <summary>The same question for a command already formed.</summary>
+    public static bool MaySend(Experience x, GameState state, Guid? viewer, GameCommand command) =>
+        MaySend(x, state, viewer, NameOf(command));
+
+    /// <summary>The viewer as the sender of a command that carries her identity: her id when
+    /// she may send it, else nothing.</summary>
+    public static Guid? Sender(Experience x, GameState state, Guid? viewer, string command) =>
+        MaySend(x, state, viewer, command) ? viewer : null;
+
+    /// <summary>The unidentified viewer (xm, Defaults): the page of the bare form a viewer
+    /// without a persona is routed to here (the join form, while joining is open), or null
+    /// when the resolver puts her on a surface.</summary>
+    public static string? RoutedTo(Experience x, GameState state, Guid? viewer) =>
+        x.RoutedTo(Situation(x, state, viewer)) is nameof(JoinGame) ? JoinPath(state) : null;
+
+    /// <summary>The page of the join form, the bare form of JoinGame.</summary>
+    public static string JoinPath(GameState state) => $"/games/{state.JoinCode:N}/join";
+
+    /// <summary>The page of the game itself: its shell.</summary>
+    public static string GamePath(GameState state) => $"/games/{state.JoinCode:N}";
+
+    /// <summary>
+    /// THE SHELL'S OWN RULE (ADR 027, amendment): somebody who already is in the game does
+    /// not join it again. The page she is sent to instead (the game), or null for a viewer
+    /// without a persona, whose join the documents answer. Neither model can say this. The
+    /// join carries a name and no identity, and the documents give the form to everybody who
+    /// holds the player role, the host included; only the shell, which keeps her identity in
+    /// the cookie, knows that this client has joined. Without the rule a second join from the
+    /// same phone replaced that identity: a host stopped being the host, and nobody could start.
+    /// </summary>
+    public static string? AlreadyIn(XmSituation at, GameState state) => at.Viewer is null ? null : GamePath(state);
+
+    /// <summary>The command the host's "next" button sends: AskNextQuestion while a question
+    /// follows, EndGame after the last (the mutual exclusion on hasNextQuestion, xm finding 3).
+    /// Used twice: to draw the button, and to form the command the /next route executes.</summary>
+    public static GameCommand Next(GameState state) =>
+        state.HasNextQuestion ? (GameCommand)new AskNextQuestion(state.GameId) : new EndGame(state.GameId);
+
+    private static string NameOf(GameCommand command) => command.Value!.GetType().Name;
+
+    /// <summary>
+    /// A command that needs no typed input, as this viewer has it on the surface: nothing when
+    /// the resolver does not render it to her there. Otherwise it is drawn with the document's
+    /// confirm and put to the decider first, a dry run on the state being drawn, and a command
+    /// the decider would refuse now is drawn disabled with the label of that rejection instead
+    /// of being left out.
+    /// </summary>
+    private static IReadOnlyList<CommandModel> Offer(XmSurface surface, RenderContext c, GameCommand command)
     {
+        var name = NameOf(command);
+        return c.Experience.Composed(c.At, surface.Name, name)?.Offer(Route(c, name), () => c.Refusal(command)) is { } offered
+            ? [offered]
+            : [];
+    }
+
+    public static XmScreenModel Screen(RenderContext c)
+    {
+        var xm = c.Experience.Xm;
         var name = Select(c.State, c.Viewer);
         var surface = xm.Surfaces.Single(s => s.Name == name);
         var labels = xm.Labels["sv"].Elements;
@@ -51,8 +137,9 @@ public static class GameSurfaces
         {
             "LobbyVärd" => LobbyHost(surface, labels, c),
             "LobbySpelare" => LobbyPlayer(surface, labels, c),
-            "Riktningsfråga" or "Riktningsavslöjande" => throw new InvalidOperationException(
-                "Riktningsfråga/Riktningsavslöjande opt out to the hand-written idioms (QuestionScreen/DirectionResultsScreen)."),
+            // Drawn here only for a viewer the answer is withheld from; a player gets the
+            // hand-written idioms (QuestionScreen/DirectionResultsScreen, see GameEndpoints).
+            "Riktningsfråga" or "Riktningsavslöjande" => Watched(surface, c),
             "Väntan" => Waiting(surface, labels, c),
             "RundresultatVärd" or "RundresultatSpelare" => RoundResults(surface, labels, c),
             _ => Standings(surface, labels, c)
@@ -68,19 +155,19 @@ public static class GameSurfaces
     private static XmScreenModel LobbyHost(
         XmSurface surface, IReadOnlyDictionary<string, XmLabelEntry> labels, RenderContext c)
     {
-        var canStart = c.State.Players.Count >= 2;
         var fields = new Dictionary<string, Field>
         {
             ["joinCode"] = new QrField(QrCode.SvgFor(c.JoinUrl), c.JoinUrl, c.ShowJoinUrl),
             ["players"] = LobbyRoster(c, labels),
         };
+        // Always offered. With one player the decider answers NotEnoughPlayers to the dry run
+        // and the command is drawn disabled with that label; the roster's pill has the count.
         return new XmScreenModel(
             surface, fields,
-            canStart ? [new CommandModel("StartGame", labels["StartGame"].Self!, Route(c, "start"))] : [],
+            Offer(surface, c, new StartGame(c.State.GameId)),
             c.Token,
             Heading: labels["LobbyVärd"].Self,
             Sub: "Övriga spelare går med genom att skanna QR-koden.",
-            Footer: canStart ? null : $"Behöver minst 2 spelare · {c.State.Players.Count} ansluten(a)",
             PollPath: StatePath(c, withUrl: c.ShowJoinUrl),
             Steps: HowItWorks);
     }
@@ -96,6 +183,30 @@ public static class GameSurfaces
             Sub: $"Väntar på att {hostName} startar omgången…",
             PollPath: StatePath(c),
             Steps: HowItWorks);
+    }
+
+    /// <summary>
+    /// A question surface as a viewer is drawn it who may not answer: she has no identity in
+    /// this game (xm "Unidentified viewer": commands withheld). The picker, the slider and the
+    /// tap-through are idioms built around the answer form (findings 5 + 8), so without the
+    /// command the surface is drawn from its view alone: the question, and which is more once
+    /// that is revealed. There is no typed input to wipe, so it polls and follows the game.
+    /// </summary>
+    private static XmScreenModel Watched(XmSurface surface, RenderContext c)
+    {
+        var i = c.State.CurrentQuestionIndex;
+        var round = c.State.Questions[i];
+        var fields = new Dictionary<string, Field>
+        {
+            ["questionIndex"] = new TextField($"Fråga {i + 1} / {c.State.Questions.Count}", "pill"),
+        };
+        if (round.CorrectDirection is { } correct)
+            fields["correctDirection"] = new TextField("är MER", "answer",
+                Strong: correct == Direction.Mer ? round.Card.ItemA : round.Card.ItemB);
+        return new XmScreenModel(
+            surface, fields, [], c.Token,
+            Heading: Heading(c.State, round.Card.QuestionText),
+            PollPath: StatePath(c));
     }
 
     /// <summary>players self-highlighting ("du") per the xm self: players.playerId.</summary>
@@ -143,7 +254,6 @@ public static class GameSurfaces
         var i = c.State.CurrentQuestionIndex;
         var round = c.State.Questions[i];
         var card = round.Card;
-        var viewerIsHost = c.Viewer == c.State.HostPlayerId;
         var logo = LogoResolver(c.State, c.ResolveLogo);
         var aLarger = card.ValueA >= card.ValueB;
         var largerItem = aLarger ? card.ItemA : card.ItemB;
@@ -163,24 +273,16 @@ public static class GameSurfaces
                 Caption: $"Facit: mindre är {smallerPercent}% av mer"),
             ["playerScores"] = ScoresTable(c.State, round, largerValue),
         };
+        var commands = Offer(surface, c, Next(c.State));
         return new XmScreenModel(
-            surface, fields,
-            viewerIsHost ? [NextCommand(c, labels)] : [],
-            c.Token,
+            surface, fields, commands, c.Token,
             Heading: Heading(c.State, card.QuestionText),
-            Footer: viewerIsHost
+            Footer: commands.Count > 0
                 ? "Rätt på mer/mindre ger −10 bonus; poängen är hur många procent du gissade fel."
                 : "Värden visar strax nästa fråga…",
             PollPath: StatePath(c),
             Source: card.Source);
     }
-
-    /// <summary>AskNextQuestion/EndGame mutual exclusion on hasNextQuestion (xm finding 3: System
-    /// processors in the model, host buttons in the UI). Both bind to the /next gear route.</summary>
-    private static CommandModel NextCommand(RenderContext c, IReadOnlyDictionary<string, XmLabelEntry> labels) =>
-        c.State.HasNextQuestion
-            ? new CommandModel("AskNextQuestion", labels["AskNextQuestion"].Self!, Route(c, "next"))
-            : new CommandModel("EndGame", labels["EndGame"].Self!, Route(c, "next"));
 
     private static TableField ScoresTable(GameState state, QuestionRound round, decimal largerValue)
     {
@@ -352,8 +454,11 @@ public static class GameSurfaces
         new XmStep("Lägst vinner.", "Ju närmare facit, desto lägre poäng, och rätt riktning ger bonus."),
     ]);
 
-    private static string Route(RenderContext c, string action) =>
-        $"/games/{c.State.JoinCode:N}/{action}";
+    /// <summary>The route table of the commands this renderer draws: where a command is
+    /// posted. Both progression commands post to the /next gear route (xm finding 3). The two
+    /// answers post from their hand-written idioms (QuestionScreen).</summary>
+    private static string Route(RenderContext c, string command) =>
+        $"/games/{c.State.JoinCode:N}/" + (command == nameof(StartGame) ? "start" : "next");
 
     private static string StatePath(RenderContext c, bool withUrl = false) =>
         $"/games/{c.State.JoinCode:N}/state{(withUrl ? "?url" : "")}";

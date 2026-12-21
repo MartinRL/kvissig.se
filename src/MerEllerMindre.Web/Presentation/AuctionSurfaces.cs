@@ -17,7 +17,11 @@ public static class AuctionSurfaces
     private static readonly CultureInfo SvSe = CultureInfo.GetCultureInfo("sv-SE");
 
     /// <summary>(AuctionState, viewer) → xm surface name — the fine selection the xm
-    /// during×for lattice deliberately leaves to the concrete stratum (xmlang v0.2).</summary>
+    /// during×for lattice deliberately leaves to the concrete stratum (xmlang v0.2).
+    /// Hand-written still: the resolver's selection default needs the last slice that advanced
+    /// the viewer, which the request path does not have. XmConformanceTests holds this function
+    /// to that default over every situation (ADR 027). A viewer without a persona in the lobby
+    /// does not get here: she is routed to the join form (<see cref="RoutedTo"/>).</summary>
     public static string Select(AuctionState state, Guid? viewer) =>
         state.Phase switch
         {
@@ -36,8 +40,90 @@ public static class AuctionSurfaces
         return viewer is { } id && round.Bids.ContainsKey(id) ? "Väntan" : "Budgivning";
     }
 
-    public static XmScreenModel Screen(XmSpec xm, AuctionRenderContext c)
+    /// <summary>
+    /// WHO SHE IS AND WHERE THE AUCTION IS: the two facts of an instance the xm resolver asks for
+    /// and neither model holds (ADR 027). The role is the one she has acted in here: the
+    /// opener is the host, a joiner a player, and anybody else has acted in none and is given
+    /// no persona. The position is the phase. Who may send what follows from these two and the
+    /// two documents; this file used to say it by hand (ADR 024) and no longer does.
+    /// </summary>
+    public static XmSituation Situation(Experience x, AuctionState state, Guid? viewer) =>
+        x.Situation(state.Phase, viewer switch
+        {
+            { } id when id == state.HostPlayerId => "host",
+            { } id when state.IsPlayer(id) => "player",
+            _ => null,
+        });
+
+    /// <summary>
+    /// Is the command rendered to this viewer where the game is, and not refused there by the
+    /// lifecycle: the resolver's answer (<see cref="Experience.MaySend"/>). A surface draws a
+    /// command only to such a viewer and an endpoint executes a posted command only for her,
+    /// so what is drawn and what is taken cannot drift apart. Whether the command would be
+    /// TAKEN now is the decider's answer. A command the documents give to nobody is nobody's
+    /// (RevealLot is the reveal gear's).
+    /// </summary>
+    public static bool MaySend(Experience x, AuctionState state, Guid? viewer, string command) =>
+        x.MaySend(Situation(x, state, viewer), command);
+
+    /// <summary>The same question for a command already formed.</summary>
+    public static bool MaySend(Experience x, AuctionState state, Guid? viewer, AuctionCommand command) =>
+        MaySend(x, state, viewer, NameOf(command));
+
+    /// <summary>The viewer as the sender of a command that carries her identity: her id when
+    /// she may send it, else nothing.</summary>
+    public static Guid? Sender(Experience x, AuctionState state, Guid? viewer, string command) =>
+        MaySend(x, state, viewer, command) ? viewer : null;
+
+    /// <summary>The unidentified viewer (xm, Defaults): the page of the bare form a viewer
+    /// without a persona is routed to here (the join form, while joining is open), or null
+    /// when the resolver puts her on a surface.</summary>
+    public static string? RoutedTo(Experience x, AuctionState state, Guid? viewer) =>
+        x.RoutedTo(Situation(x, state, viewer)) is nameof(JoinAuction) ? JoinPath(state) : null;
+
+    /// <summary>The page of the join form, the bare form of JoinAuction.</summary>
+    public static string JoinPath(AuctionState state) => $"/blindbudet/{state.JoinCode:N}/join";
+
+    /// <summary>The page of the auction itself: its shell.</summary>
+    public static string GamePath(AuctionState state) => $"/blindbudet/{state.JoinCode:N}";
+
+    /// <summary>
+    /// THE SHELL'S OWN RULE (ADR 027, amendment): somebody who already is in the auction does
+    /// not join it again. The page she is sent to instead (the auction), or null for a viewer
+    /// without a persona, whose join the documents answer. Neither model can say this. The
+    /// join carries a name and no identity, and the documents give the form to everybody who
+    /// holds the player role, the host included; only the shell, which keeps her identity in
+    /// the cookie, knows that this client has joined. Without the rule a second join from the
+    /// same phone replaced that identity: a host stopped being the host, and nobody could start.
+    /// </summary>
+    public static string? AlreadyIn(XmSituation at, AuctionState state) => at.Viewer is null ? null : GamePath(state);
+
+    /// <summary>The command the host's "next" button sends: AskNextLot while a lot follows,
+    /// EndAuction after the last (the mutual exclusion on hasNextLot, EM finding 3). Used
+    /// twice: to draw the button, and to form the command the /next route executes.</summary>
+    public static AuctionCommand Next(AuctionState state) =>
+        state.HasNextLot ? (AuctionCommand)new AskNextLot(state.GameId) : new EndAuction(state.GameId);
+
+    private static string NameOf(AuctionCommand command) => command.Value!.GetType().Name;
+
+    /// <summary>
+    /// A command that needs no typed input, as this viewer has it on the surface: nothing when
+    /// the resolver does not render it to her there. Otherwise it is drawn with the document's
+    /// confirm and put to the decider first, a dry run on the state being drawn, and a command
+    /// the decider would refuse now is drawn disabled with the label of that rejection instead
+    /// of being left out.
+    /// </summary>
+    private static IReadOnlyList<CommandModel> Offer(XmSurface surface, AuctionRenderContext c, AuctionCommand command)
     {
+        var name = NameOf(command);
+        return c.Experience.Composed(c.At, surface.Name, name)?.Offer(Route(c, name), () => c.Refusal(command)) is { } offered
+            ? [offered]
+            : [];
+    }
+
+    public static XmScreenModel Screen(AuctionRenderContext c)
+    {
+        var xm = c.Experience.Xm;
         var name = Select(c.State, c.Viewer);
         var surface = xm.Surfaces.Single(s => s.Name == name);
         var labels = xm.Labels["sv"].Elements;
@@ -61,19 +147,19 @@ public static class AuctionSurfaces
     private static XmScreenModel LobbyHost(
         XmSurface surface, IReadOnlyDictionary<string, XmLabelEntry> labels, AuctionRenderContext c)
     {
-        var canStart = c.State.Players.Count >= 2;
         var fields = new Dictionary<string, Field>
         {
             ["joinCode"] = new QrField(QrCode.SvgFor(c.JoinUrl), c.JoinUrl, c.ShowJoinUrl),
             ["players"] = LobbyRoster(c, labels),
         };
+        // Always offered. With one player the decider answers NotEnoughPlayers to the dry run
+        // and the command is drawn disabled with that label; the roster's pill has the count.
         return new XmScreenModel(
             surface, fields,
-            canStart ? [new CommandModel("StartAuction", labels["StartAuction"].Self!, Route(c, "start"))] : [],
+            Offer(surface, c, new StartAuction(c.State.GameId)),
             c.Token,
             Heading: labels["LobbyVärd"].Self,
             Sub: "Övriga spelare går med genom att skanna QR-koden.",
-            Footer: canStart ? null : $"Behöver minst 2 spelare · {c.State.Players.Count} ansluten(a)",
             PollPath: StatePath(c, withUrl: c.ShowJoinUrl),
             Steps: HowItWorks);
     }
@@ -110,14 +196,18 @@ public static class AuctionSurfaces
         {
             ["lotIndex"] = new TextField($"Budrunda {i + 1} / {c.State.Lots.Count} · BlindBudet", "pill"),
         };
+        // The bid needs typed input, so it is not put to the decider before it is drawn. The
+        // resolver withholds it from a viewer without a persona: she has no identity to bid with.
+        var bid = c.Experience.Composed(c.At, surface.Name, nameof(PlaceBid))?.Offer(Route(c, nameof(PlaceBid)));
         return new XmScreenModel(
             surface, fields,
-            [new CommandModel("PlaceBid", labels["PlaceBid"].Self!, Route(c, "bid"),
-                CommandInput.Keypad, labels["PlaceBid"].Fields["amount"].Self, lot.Unit)],
+            bid is null ? [] : [bid with { Input = CommandInput.Keypad, InputLabel = labels[nameof(PlaceBid)].Fields["amount"].Self, Unit = lot.Unit }],
             c.Token,
             Heading: lot.Description,
-            Sub: "Vad tror du den är värd? Ditt bud är hemligt tills alla har bjudit.");
-        // No PollPath: typed-input surface — polling would wipe a half-entered bid.
+            Sub: bid is null ? null : "Vad tror du den är värd? Ditt bud är hemligt tills alla har bjudit.",
+            // A typed-input surface does not poll: polling would wipe a half-entered bid. A
+            // viewer the bid is withheld from has nothing to wipe, and follows the auction.
+            PollPath: bid is null ? StatePath(c) : null);
     }
 
     private static XmScreenModel Waiting(
@@ -153,7 +243,6 @@ public static class AuctionSurfaces
         var i = c.State.CurrentLotIndex;
         var round = c.State.Lots[i];
         var view = labels["Round scores"].Fields;
-        var viewerIsHost = c.Viewer == c.State.HostPlayerId;
 
         var fields = new Dictionary<string, Field>
         {
@@ -163,21 +252,13 @@ public static class AuctionSurfaces
             ["winnerIds"] = new TextField(WinnerLine(c.State, round, view["winnerIds"].Empty!), "sub"),
             ["playerProfits"] = ResultsTable(c.State, round, c.Viewer, view),
         };
+        var commands = Offer(surface, c, Next(c.State));
         return new XmScreenModel(
-            surface, fields,
-            viewerIsHost ? [NextCommand(c, labels)] : [],
-            c.Token,
+            surface, fields, commands, c.Token,
             Heading: round.Lot.Description,
-            Footer: viewerIsHost ? null : "Väntar på att värden går vidare…",
+            Footer: commands.Count > 0 ? null : "Väntar på att värden går vidare…",
             PollPath: StatePath(c));
     }
-
-    /// <summary>AskNextLot/EndAuction mutual exclusion on hasNextLot (EM finding 3: System
-    /// processors in the model, host buttons in the UI). Both bind to the /next gear route.</summary>
-    private static CommandModel NextCommand(AuctionRenderContext c, IReadOnlyDictionary<string, XmLabelEntry> labels) =>
-        c.State.HasNextLot
-            ? new CommandModel("AskNextLot", labels["AskNextLot"].Self!, Route(c, "next"))
-            : new CommandModel("EndAuction", labels["EndAuction"].Self!, Route(c, "next"));
 
     private static string WinnerLine(AuctionState state, LotRound round, string emptyLabel)
     {
@@ -257,8 +338,15 @@ public static class AuctionSurfaces
         new Step("Högst total vinner.", ""),
     ]);
 
-    private static string Route(AuctionRenderContext c, string action) =>
-        $"/blindbudet/{c.State.JoinCode:N}/{action}";
+    /// <summary>The route table: where a command is posted. Both progression commands post
+    /// to the /next gear route (EM finding 3: processors in the model, a host button here).</summary>
+    private static string Route(AuctionRenderContext c, string command) =>
+        $"/blindbudet/{c.State.JoinCode:N}/" + command switch
+        {
+            nameof(StartAuction) => "start",
+            nameof(PlaceBid) => "bid",
+            _ => "next",
+        };
 
     private static string StatePath(AuctionRenderContext c, bool withUrl = false) =>
         $"/blindbudet/{c.State.JoinCode:N}/state{(withUrl ? "?url" : "")}";

@@ -6,9 +6,10 @@ namespace MerEllerMindre.Web.Infrastructure;
 /// Imperative-shell command side: loads state via the <see cref="GameRepository"/>, runs the
 /// pure <see cref="Decider.Decide"/>, and persists the resulting events. Also drives the
 /// System processors ("gears"): when every player has guessed the current question the
-/// scoring gear fires; once a question is scored the progression gear asks the next question
-/// or ends the game. The game is co-located (one room) so the gears fire on a STATE condition
-/// (AllGuessesIn / scored), never a timer.
+/// reveal and scoring gears fire. The game is co-located (one room) so the gears fire on a
+/// STATE condition (AllGuessesIn), never a timer. Progression is host-paced and is no gear:
+/// the round-results "next" button posts AskNextQuestion or EndGame like any command
+/// (GameSurfaces.Next picks which, ADR 024), and the decider refuses it out of turn (ADR 023).
 ///
 /// The <see cref="GameContext"/> wires the Decider's external dependencies — real Guid/clock
 /// plus the pack resolver from the file-system catalog.
@@ -48,6 +49,16 @@ public sealed class GameApplicationService
         return result;
     }
 
+    /// <summary>
+    /// A dry run (ADR 024): what the decider would answer to <paramref name="command"/> on
+    /// <paramref name="state"/>, as the name of the rejection, or null when the command would
+    /// be taken. Nothing is appended and nothing is read: the caller holds the folded state it
+    /// is about to draw, so asking costs one Decide and no fold. It is how a surface knows that
+    /// a command would be refused now without repeating the decider's rule.
+    /// </summary>
+    public string? Refusal(GameState state, GameCommand command) =>
+        Decider.Decide(state, command, _context) is Err refused ? refused.Error.Value!.GetType().Name : null;
+
     /// <summary>Stage-1 reveal gear: fire RevealDirection the moment the last direction lands,
     /// dealing the −10 bonus and opening the mellansteg.</summary>
     public void RunRevealDirectionGear(Guid gameId)
@@ -71,19 +82,5 @@ public sealed class GameApplicationService
         var i = state.CurrentQuestionIndex;
         if (state.AllDifferencesIn(i) && !state.Questions[i].Scored)
             Execute(gameId, new ScoreDifference(gameId, i));
-    }
-
-    /// <summary>Progression gear: once the current question is scored, ask the next question
-    /// or end the game. Host-paced (fired from the Round-results "next" action) so everyone
-    /// reads the result together before advancing — co-located, no timer.</summary>
-    public Result<GameEvent[]> RunProgressionGear(Guid gameId)
-    {
-        var state = _repo.Load(gameId);
-        if (state.Phase != GamePhase.Started || !state.CurrentQuestionScored)
-            return new Ok<GameEvent[]>([]);
-
-        return state.HasNextQuestion
-            ? Execute(gameId, new AskNextQuestion(gameId))
-            : Execute(gameId, new EndGame(gameId));
     }
 }

@@ -42,13 +42,13 @@ model: mer-eller-mindre.em.yaml
 
 personas:
   Värd:
-    role: 🧑‍🏫 host
+    roles: [🧑‍🏫 host, 🧑‍🎓 Player]   # the host also plays: one person in two capacities
     props:
       goal: pick a kviss, open and start the game, drive the pacing — and play along
       device: phone in hand
       context: co-located party, one room, everyone on their own screen
   Spelare:
-    role: 🧑‍🎓 Player
+    roles: [🧑‍🎓 Player]
     props:
       goal: join via QR/link, guess mer/mindre, then pin the difference on the slider
       device: phone in hand
@@ -73,8 +73,7 @@ surfaces:
           on-demand: [gameId]
       - c: StartGame
         prominence: primary
-        confirm: true
-        then: Riktningsfråga
+        confirm: true          # a consequence to others: joining closes at the start (ADR 024)
 
   LobbySpelare:
     during: { Game: [lobby] }
@@ -99,6 +98,11 @@ surfaces:
 
   Väntan:
     during: { Game: [started] }
+    # For the two who can have guessed (the host also plays). The heading tells the viewer that
+    # she has guessed, so the surface is not for nobody in particular: a viewer without a persona
+    # has guessed nothing, and without this line the selection default gave her this surface as
+    # soon as anybody had answered (ADR 027, amendment).
+    for: [Värd, Spelare]
     compose:
       - v: Guess progress
         # identity lives in the id lists themselves; the viewer is by construction in
@@ -145,12 +149,8 @@ surfaces:
           on-demand: [gameId]
       - c: AskNextQuestion    # see finding 3: System processor in the EM, host button in the UI
         prominence: primary
-        confirm: true
-        then: Riktningsfråga
       - c: EndGame            # see finding 3
         prominence: primary
-        confirm: true
-        then: Slutställning
 
   RundresultatSpelare:
     during: { Game: [started] }
@@ -207,7 +207,9 @@ labels:
     JoinGame:
       $self: Gå med
       playerName: Ditt namn
-    StartGame: Starta omgång
+    StartGame:
+      $self: Starta omgång
+      $confirm: "Starta omgången? Sedan kan ingen fler gå med."   # the assent asked before the command is sent
     SubmitDirection:
       $self: Gissa!
       direction: Vilken är mer?
@@ -233,6 +235,32 @@ labels:
     LobbySpelare: Du är med! 🎉
     Väntan: Du har gissat ✓
     Slutställning: Slutställning
+    # rejections: what a refused command answers, keyed by the rejection's name (ADR 023).
+    # String form only. Every rejection the Event Model declares has one: XmCatalog
+    # refuses to start otherwise, and so does RejectionLabelTests.
+    GameNotFound: Spelet hittades inte.
+    GameAlreadyExists: Spelet finns redan.
+    GameAlreadyStarted: Omgången har redan startat.
+    GameNotStarted: Omgången har inte startat.
+    GameAlreadyEnded: Omgången är redan slut.
+    QuestionPackNotFound: Frågepaketet hittades inte.
+    QuestionPackEmpty: Frågepaketet har inga frågor.
+    RoundCountOutOfRange: Välj mellan 4 och 21 frågor.
+    NameAlreadyTaken: Namnet är upptaget.
+    NotEnoughPlayers: Det behövs minst 2 spelare.
+    PlayerNotInGame: Du är inte med i spelet.
+    AlreadySubmittedDirection: Du har redan svarat mer eller mindre.
+    AlreadySubmittedDifference: Du har redan gissat skillnaden.
+    DirectionNotRevealed: Mer eller mindre är inte avslöjat än.
+    DifferenceOutOfRange: Ogiltig gissning.
+    NotAllDirectionsIn: Alla har inte svarat mer eller mindre än.
+    DirectionAlreadyRevealed: Mer eller mindre är redan avslöjat.
+    NotAllDifferencesIn: Alla har inte gissat än.
+    QuestionAlreadyScored: Frågan är redan rättad.
+    NotCurrentQuestion: Det är inte den frågan som pågår.
+    QuestionNotScored: Frågan är inte rättad än.
+    NoNextQuestion: Det finns inga fler frågor.
+    QuestionsRemain: Det finns frågor kvar.
     # personas
     Värd: Värd
     Spelare: Spelare
