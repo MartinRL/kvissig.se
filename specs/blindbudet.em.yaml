@@ -19,6 +19,20 @@
 # NOTE: emlang renders views by bare name (no per-view lane label); the prefix still
 #   documents intent and maps to code, exactly as in mer-eller-mindre.em.yaml.
 #
+# Lifecycle (declared, not shown by example; docs/adr/022): a command says in which
+# positions it is taken (`during:` = absent, or a phase of s: Game) and what it answers in
+# every other phase (`otherwise:` = one rejection, or a mapping from phase to rejection where
+# too early and too late need different names); on the empty state it answers the model's
+# `absent:` rejection. An event that moves the phase says where it leads (`enters:`); an
+# event without it cannot move the phase. The generator turns the keys into the guards of
+# Decide and the phase assignments of Evolve. A lifecycle rejection is declared by being
+# named, and no hand-written body returns one.
+#
+# x: steps: a slice lists exactly the rejections its hand-written body returns, the gates of
+# docs/adr/023 among them. A lifecycle rejection is never an x: step. Every rejection, of
+# either kind, has its copy as a label of the Experience Model (the game's xm document),
+# keyed by its name.
+#
 # Verification is decider-true: Given -> State / Game (prior events folded via evolve),
 # When -> command, Then -> events | x. emlang has no `state` element, so every
 # command/processor slice expresses its Given as the View State / Game (the single
@@ -65,25 +79,60 @@
 # index from folded state; totalLots = lots.Count. The lot carries NO precomputed result —
 # winner/pricePaid/profit are derived by the decider at RevealLot from the bids + trueWorth.
 #
-# Prop types (these annotations ARE the intended C# types; see specs/CLAUDE.md):
-#   ids                    Guid          (gameId, playerId, hostPlayerId, joinCode;
-#                                         Guid[] for *PlayerIds and winnerIds — the per-lot
-#                                         winnerIds (shared winning bid) AND the End Auction
-#                                         winnerIds (tied HIGHEST totals) both share the win)
-#   pack ids               string        (packId — a filename slug, e.g. "blindbudet"; the
-#                                         file-based CSV catalog keys packs by slug, not Guid)
-#   timestamps (*At)       DateTimeOffset
-#   bids & worths          decimal       (amount, trueWorth, pricePaid — real magnitudes,
-#                                         exact author figures, clean sv-SE display; amount >= 0)
-#   points/scores          int           (profit is 0-100 or a flat 10 for an exact bid —
-#                                         % of the lot's own trueWorth, NEVER negative
-#                                         (overbid = 0); totalScore = sum of profits)
-#   index/count            int           (lotIndex, totalLots, resolvedLotCount)
-#   per-player State maps   IReadOnlyDictionary<Guid, T>  (each LotRound's bids and profits)
-#     The folded decision model keys per-player data by playerId for O(1) lookup, so these
-#     State props are maps (a deliberate deviation from the constitution's collection rule for
-#     the keyed decision model — same as MEM). Wire EVENTS stay flat with an explicit playerId
-#     (BidPlaced, RoundScored); only the folded State is keyed.
+# Types: every prop in `steps` below is one annotation of the dialect's closed type grammar,
+# and every enum and record is declared once, in the root `types:` section that follows
+# (specs/CLAUDE.md, "Types"). A type is the document's own: what it becomes in C# is the
+# generator's convention (docs/adr/025),
+# and the C# enums, records and state are GENERATED from this section and the state element
+# (docs/adr/030): nothing here is written a second time by hand.
+#
+# A range means two things by where it stands. On a command prop it is the DOMAIN the business
+# expects: a value outside it can arrive, and the body answers with a rejection (a scenario may
+# show exactly that). On an event, state or view prop, or on a field of a record they hold, it
+# is a LAW: no accepted decision emits or folds a value outside it.
+#
+#   ids             Guid (gameId, playerId, hostPlayerId, joinCode); Guid[] for *PlayerIds and
+#                   winnerIds (the per-lot winnerIds, a shared winning bid, AND the End Auction
+#                   winnerIds, tied HIGHEST totals, both share the win)
+#   pack ids        string (packId: a filename slug, e.g. "blindbudet"; the file-based CSV
+#                   catalog keys packs by slug, not Guid)
+#   timestamps      DateTimeOffset (*At)
+#   bids & worths   decimal (amount, trueWorth, pricePaid: real magnitudes, exact author
+#                   figures, clean sv-SE display). A bid is never negative: decimal (0..)
+#   points          int. A profit is 0..100 (% of the lot's own trueWorth, or the flat 10 of an
+#                   exact bid; an overbid scores 0, NEVER negative), so no total is negative
+#   index           int (0..) where a command or an event names a lot; the state's
+#                   currentLotIndex is -1 until the auction starts
+#   per-player maps map<Guid, T> on LotRound (bids, profits). The folded decision model keys
+#                   per-player data by playerId for O(1) lookup; a map lives in the folded state
+#                   only (em-type-map-on-wire). Wire EVENTS stay flat with an explicit playerId
+#                   (BidPlaced, RoundScored)
+types:
+  AuctionPhase: lobby | started | ended
+  Player: { playerId: Guid, name: string, isHost: bool }
+  # The lot card. The deck (AuctionOpened.lots) carries the hidden trueWorth and no precomputed result.
+  Lot: { description: string, trueWorth: decimal, unit: string }
+  # A row of the final scoreboard, carried on AuctionEnded.
+  ScoreboardEntry: { playerId: Guid, playerName: string, totalScore: int (0..) }
+  # A row of the Pack catalog view: what the host picks from. The pack itself (its lots, with
+  # their hidden worths) is reference data of the context and on no element of this document.
+  PackRow: { packId: string, name: string, lotCount: int (0..) }
+  # A row of Round scores, from the per-player RoundScored.
+  PlayerProfit: { playerId: Guid, profit: int (0..100), totalScore: int (0..) }
+  # One row per lot of the Outstanding bids todo list.
+  OutstandingBid:
+    lotIndex: int (0..)
+    pendingPlayerIds: Guid[]
+    allBidsIn: bool
+  # The immutable lot card plus how it is being bid on: one per lot of the deck, loaded up front.
+  LotRound:
+    lot: Lot                                 # immutable card from AuctionOpened
+    bids: map<Guid, decimal (0..)> = {}      # this lot's hidden bids; key = playerId; folded in event-log order
+    trueWorth: decimal? = none               # revealed at reveal (none before) = lot.trueWorth surfaced onto the stream
+    winnerIds: Guid[] = []                   # all players on the winning bid (empty before reveal, and if all overbid)
+    pricePaid: decimal (0..)? = none         # the winning bid (none before reveal; 0 if no winner)
+    profits: map<Guid, int (0..100)> = {}    # per-player profit, set at reveal; key = playerId
+    resolved: bool = false
 
 slices:
 
@@ -99,12 +148,16 @@ slices:
   👀 Auction Catalog:
     - v: Pack catalog
       props:
-        packs: AuctionPack[]   # { packId: string (slug), name: string, lotCount: int }
+        packs: PackRow[]
 
   # OpenAuction resolves {packId} to a pack via a GameContext dependency (same pattern that
   # stamps gameId/joinCode/openedAt) and snapshots the lot set onto AuctionOpened. The host is
-  # the first player (hostPlayerId), so an auction is never empty. x: AuctionPackNotFound when
-  # the slug resolves to no pack.
+  # the first player (hostPlayerId), so an auction is never empty. The gates of the body, in
+  # the order they answer: x: AuctionPackNotFound when the slug resolves to no pack;
+  # x: AuctionPackEmpty when the pack it resolves to holds no lot (an auction with no lot
+  # started and then refused every command for ever, "end" included: the invariant "once an
+  # auction has started, the current lot is a lot of the deck" was red on its first run,
+  # docs/adr/028).
   #
   # ASSUMPTION: a "mini"-slug pack is a large concept-scale pool (175 lots) sampled down to a
   # short round of Decider.MiniAuctionSize (7) lots at open — mirrors MEM's MiniGameSize
@@ -113,6 +166,7 @@ slices:
   #
   # Test fixtures (referenced by name in the cases below):
   #   pack blindbudet = [ lot0, lot1 ]  (the default deck)
+  #   pack empty-pack = [ ]             (a pack with no lot: no catalog file parses to one)
   #   lot0 = Lot { description: lot0, trueWorth: 100, unit: lot0U }
   #   lot1 = Lot { description: lot1, trueWorth: 50,  unit: lot1U }
   #   host hostName = Martin ; minted joinCode = joinCode
@@ -123,7 +177,10 @@ slices:
         props:
           hostName: string
           packId: string          # filename slug of the chosen lot pack (e.g. blindbudet)
+        during: absent
+        otherwise: AuctionAlreadyExists   # an auction is opened once: this stream already holds one
       - x: AuctionPackNotFound
+      - x: AuctionPackEmpty
       - e: Game / AuctionOpened
         props:
           gameId: Guid
@@ -131,8 +188,9 @@ slices:
           hostName: string        # the host is the first player; their name lives here (never goes through JoinAuction)
           joinCode: Guid
           packId: string          # slug of the chosen pack (audit reference)
-          lots: Lot[]             # { description: string, trueWorth: decimal, unit: string } — hidden worth; no precomputed result
+          lots: Lot[]             # the deck: hidden worths, no precomputed result
           openedAt: DateTimeOffset
+        enters: lobby
       - v: Roster
     tests:
       auction can be created:
@@ -158,6 +216,14 @@ slices:
             props: { packId: unknown }
         then:
           - x: AuctionPackNotFound
+      cannot open auction on a pack with no lots:
+        given:
+          - s: Game
+        when:
+          - c: OpenAuction
+            props: { hostName: Martin, packId: empty-pack }
+        then:
+          - x: AuctionPackEmpty
 
   👀 Auction Lobby:
     steps:
@@ -165,7 +231,7 @@ slices:
         props:
           gameId: Guid
           joinCode: Guid
-          players: Player[]   # { playerId: Guid, name: string, isHost: bool }
+          players: Player[]
     # Projection GT: given prior Game-stream events, then the view. The host is the first
     # player (from AuctionOpened.hostName); each PlayerJoined appends another.
     tests:
@@ -184,9 +250,10 @@ slices:
   # JoinAuction keys on the minted joinCode from AuctionOpened. A joined player is identified
   # downstream by the playerId minted on PlayerJoined; the join form only carries
   # {joinCode, playerName}. Failures are Result failure-track values (see docs/adr/006):
-  #   x: AuctionNotFound        — joinCode resolves to no open auction (empty/unknown stream).
-  #   x: AuctionAlreadyStarted  — the auction has started; the lobby no longer accepts joins.
-  #   x: NameAlreadyTaken       — a name already present (incl. the host's, the first player).
+  #   absent:    AuctionNotFound       — joinCode resolves to no open auction (empty/unknown stream).
+  #   otherwise: AuctionAlreadyStarted — the auction has started; the lobby no longer accepts joins.
+  #              AuctionAlreadyEnded   — the auction is over.
+  #   x:         NameAlreadyTaken      — a name already present (incl. the host's, the first player).
   ✍️ Join Auction:
     steps:
       - a: 🧑‍🎓 Player /Join form
@@ -194,8 +261,8 @@ slices:
         props:
           joinCode: Guid
           playerName: string
-      - x: AuctionNotFound
-      - x: AuctionAlreadyStarted
+        during: lobby
+        otherwise: { started: AuctionAlreadyStarted, ended: AuctionAlreadyEnded }   # the lobby no longer accepts joins
       - x: NameAlreadyTaken
       - e: Game / PlayerJoined
         props:
@@ -255,22 +322,24 @@ slices:
 
   # StartAuction presents the first lot by index; the Lot read-model resolves content from
   # the pack. No LotPresented event (aligns to the C# domain).
-  #   x: AuctionNotFound    — gameId resolves to no open auction (empty/unknown stream).
-  #   x: NotEnoughPlayers   — at least 2 players (host + >=1 join) are required to start.
+  #   absent: AuctionNotFound  — gameId resolves to no open auction (empty/unknown stream).
+  #   x:      NotEnoughPlayers — at least 2 players (host + >=1 join) are required to start.
   ✍️ Start Auction:
     steps:
       - a: 🧑‍🏫 host /Auction lobby
       - c: StartAuction
         props:
           gameId: Guid
-      - x: AuctionNotFound
+        during: lobby
+        otherwise: { started: AuctionAlreadyStarted, ended: AuctionAlreadyEnded }   # start is a lobby decision: a replayed start must not rewind the auction
       - x: NotEnoughPlayers
       - e: Game / AuctionStarted
         props:
           gameId: Guid
           hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
-          firstLotIndex: int
+          firstLotIndex: int (0..)
           startedAt: DateTimeOffset
+        enters: started
       - v: Lot card
     tests:
       auction can be started:
@@ -304,6 +373,28 @@ slices:
             props: { gameId: gameId }
         then:
           - x: NotEnoughPlayers
+      cannot start an already started auction:
+        given:
+          - s: Game
+            props:
+              phase: started
+              players: [hostMartin, playerNils]
+        when:
+          - c: StartAuction
+            props: { gameId: gameId }
+        then:
+          - x: AuctionAlreadyStarted
+      cannot start an ended auction:
+        given:
+          - s: Game
+            props:
+              phase: ended
+              players: [hostMartin, playerNils]
+        when:
+          - c: StartAuction
+            props: { gameId: gameId }
+        then:
+          - x: AuctionAlreadyEnded
 
   👀 Lot:
     steps:
@@ -337,11 +428,17 @@ slices:
   # The host also plays: Martin (id0) bids through this same Player / slice, like Nils (id1)
   # and Sven (id2). Each player places ONE hidden bid per lot. Failures are Result
   # failure-track values (see docs/adr/006), never thrown:
-  #   x: AuctionNotFound     — gameId resolves to no auction (empty/unknown stream).
-  #   x: BidNegative         — the raw bid amount is negative (< 0). There is NO upper bound
-  #                            in v1 (no budget) — an overbid is allowed and may go negative.
-  #   x: AlreadyBid          — this player already bid on this lot.
-  #   x: LotAlreadyResolved  — this lot is already revealed/scored; bidding is closed.
+  #   absent:    AuctionNotFound   — gameId resolves to no auction (empty/unknown stream).
+  #   otherwise: AuctionNotStarted — still in the lobby; AuctionAlreadyEnded — the auction is over.
+  # The gates of the body, in the order they answer (docs/adr/023):
+  #   x: PlayerNotInAuction — playerId never joined this auction.
+  #   x: BidNegative        — the raw bid amount is negative (< 0). There is NO upper bound
+  #                           in v1 (no budget) — an overbid is allowed and may go negative.
+  #   x: LotAlreadyResolved — the lot named is already revealed/scored; bidding on it is closed.
+  #                           It answers for ANY resolved lot of the deck, an earlier one included.
+  #   x: NotCurrentLot      — the lot named is not the one being played: a later lot, or an
+  #                           index outside the deck.
+  #   x: AlreadyBid         — this player already bid on this lot.
   # PlaceBid carries lotIndex; BidPlaced stamps it back.
   ✍️ Place Bid:
     steps:
@@ -350,18 +447,21 @@ slices:
         props:
           gameId: Guid
           playerId: Guid
-          lotIndex: int
-          amount: decimal          # the player's hidden bid in the lot's unit, >= 0
-      - x: AuctionNotFound
+          lotIndex: int (0..)
+          amount: decimal (0..)    # the player's hidden bid in the lot's unit
+        during: started
+        otherwise: { lobby: AuctionNotStarted, ended: AuctionAlreadyEnded }   # bids are taken only while the auction runs (the shell sends lotIndex -1 from the lobby)
+      - x: PlayerNotInAuction
       - x: BidNegative
-      - x: AlreadyBid
       - x: LotAlreadyResolved
+      - x: NotCurrentLot
+      - x: AlreadyBid
       - e: Game / BidPlaced
         props:
           gameId: Guid
           playerId: Guid
-          lotIndex: int
-          amount: decimal
+          lotIndex: int (0..)
+          amount: decimal (0..)
           bidAt: DateTimeOffset
       - v: Bid progress
     # Decider-true GWT: given the folded State / Game props `decide` reads — the current lot's
@@ -390,6 +490,18 @@ slices:
             props: { gameId: unknown, playerId: nilsId, lotIndex: 0, amount: 90 }
         then:
           - x: AuctionNotFound
+      cannot bid before the auction has started:
+        given:
+          - s: Game
+            props:
+              phase: lobby
+              players: [hostMartin, playerNils]
+              lots: [lot0Fresh]
+        when:
+          - c: PlaceBid
+            props: { gameId: gameId, playerId: nilsId, lotIndex: -1, amount: 90 }   # -1 = the current lot index before the start
+        then:
+          - x: AuctionNotStarted
       negative bid rejected:
         given:
           - s: Game
@@ -429,6 +541,71 @@ slices:
             props: { gameId: gameId, playerId: martinId, lotIndex: 0, amount: 80 }
         then:
           - x: LotAlreadyResolved
+      cannot bid as a non-member:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 0
+              players: [hostMartin, playerNils]
+              lots: [lot0Fresh]
+        when:
+          - c: PlaceBid
+            props: { gameId: gameId, playerId: svenId, lotIndex: 0, amount: 90 }   # Sven never joined
+        then:
+          - x: PlayerNotInAuction
+      cannot bid on a lot that is not the current one:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 0
+              players: [hostMartin, playerNils]
+              lots: [lot0Fresh, lot1Fresh]
+        when:
+          - c: PlaceBid
+            props: { gameId: gameId, playerId: nilsId, lotIndex: 1, amount: 40 }   # lot 1 is in the deck and not open yet
+        then:
+          - x: NotCurrentLot
+      cannot bid on a lot outside the deck:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 0
+              players: [hostMartin, playerNils]
+              lots: [lot0Fresh, lot1Fresh]
+        when:
+          - c: PlaceBid
+            props: { gameId: gameId, playerId: nilsId, lotIndex: 2, amount: 40 }   # a deck of two has no lot 2
+        then:
+          - x: NotCurrentLot
+      a late bid on an earlier lot learns that it is resolved:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 1
+              players: [hostMartin, playerNils]
+              lots: [lot0Scored, lot1Fresh]
+        when:
+          - c: PlaceBid
+            props: { gameId: gameId, playerId: nilsId, lotIndex: 0, amount: 90 }   # resolved answers before not-current
+        then:
+          - x: LotAlreadyResolved
+      cannot bid in an ended auction:
+        given:
+          - s: Game
+            props:
+              phase: ended
+              currentLotIndex: 1
+              players: [hostMartin, playerNils]
+              lots: [lot0Profits20And0, lot1Profits0And5]
+        when:
+          - c: PlaceBid
+            props: { gameId: gameId, playerId: nilsId, lotIndex: 1, amount: 40 }
+        then:
+          - x: AuctionAlreadyEnded
 
   👀 Waiting For Bids:
     steps:
@@ -470,7 +647,7 @@ slices:
       - v: Todo / Outstanding bids
         props:
           gameId: Guid
-          lots: OutstandingBid[]   # one row per lot; OutstandingBid = { lotIndex: int, pendingPlayerIds: Guid[], allBidsIn: bool }
+          lots: OutstandingBid[]   # one row per lot
     tests:
       every lot opens for every player when the auction starts:
         given:
@@ -521,8 +698,10 @@ slices:
   # no winner (winnerIds empty, pricePaid 0, everyone 0). Emits one LotRevealed (once) plus one
   # RoundScored per player.
   # Failures are Result failure-track values (see docs/adr/006), never thrown:
+  # The gates of the body, in the order they answer (docs/adr/023):
+  #   x: LotAlreadyResolved  — the lot named is already revealed (guards a double fire).
+  #   x: NotCurrentLot       — the lot named is not the one being played, or is outside the deck.
   #   x: NotAllBidsIn        — a player is still pending this lot.
-  #   x: LotAlreadyResolved  — already revealed (guards a double fire).
   # 'highest total wins' is winner determination and lives on End Auction, not here.
   # Fixtures: lot0 trueWorth 100, lot1 trueWorth 50; host = martinId, Nils = nilsId.
   ✍️ Reveal Lot:
@@ -533,23 +712,26 @@ slices:
       - c: RevealLot
         props:
           gameId: Guid
-          lotIndex: int
-      - x: NotAllBidsIn
+          lotIndex: int (0..)
+        during: started
+        otherwise: { lobby: AuctionNotStarted, ended: AuctionAlreadyEnded }   # the gear runs only while the auction does
       - x: LotAlreadyResolved
+      - x: NotCurrentLot
+      - x: NotAllBidsIn
       - e: Game / LotRevealed
         props:
           gameId: Guid
-          lotIndex: int
+          lotIndex: int (0..)
           trueWorth: decimal                  # from the folded lot card
           winnerIds: Guid[]                    # all players on the winning bid (empty if all overbid)
-          pricePaid: decimal                   # = the winning bid (0 if no winner)
+          pricePaid: decimal (0..)             # = the winning bid (0 if no winner)
       - e: Game / RoundScored       # one per player
         props:
           gameId: Guid
-          lotIndex: int
+          lotIndex: int (0..)
           playerId: Guid
-          profit: int                          # winner ? (winningBid == trueWorth ? 10 : round((trueWorth - winningBid)/trueWorth*100)) : 0
-          totalScore: int                      # running sum over resolved lots (signed)
+          profit: int (0..100)                 # winner ? (winningBid == trueWorth ? 10 : round((trueWorth - winningBid)/trueWorth*100)) : 0
+          totalScore: int (0..)                # running sum over resolved lots (never negative: no profit is)
       - v: Round scores
     # Decider-true GWT: given the folded State / Game, when RevealLot, then the events |
     # rejection. allBidsIn is DERIVED: players == the current lot's bids keys. totalScore is the
@@ -690,6 +872,32 @@ slices:
             props: { gameId: gameId, lotIndex: 0 }
         then:
           - x: LotAlreadyResolved
+      cannot reveal a lot that is not the current one:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 0
+              players: [hostMartin, playerNils]
+              lots: [lot0MartinOnly, lot1BothIn]
+        when:
+          - c: RevealLot
+            props: { gameId: gameId, lotIndex: 1 }   # every bid on lot 1 is in, and it is still not the lot being played
+        then:
+          - x: NotCurrentLot
+      cannot reveal a lot outside the deck:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 0
+              players: [hostMartin, playerNils]
+              lots: [lot0BothIn, lot1Fresh]
+        when:
+          - c: RevealLot
+            props: { gameId: gameId, lotIndex: 2 }
+        then:
+          - x: NotCurrentLot
 
   👀 Round Results:
     steps:
@@ -699,8 +907,8 @@ slices:
           lotIndex: int
           trueWorth: decimal              # from LotRevealed
           winnerIds: Guid[]                # from LotRevealed
-          pricePaid: decimal               # from LotRevealed
-          playerProfits: PlayerProfit[]    # { playerId: Guid, profit: int, totalScore: int } from per-player RoundScored
+          pricePaid: decimal (0..)         # from LotRevealed
+          playerProfits: PlayerProfit[]    # from per-player RoundScored
     # Projection GT: given the lot revealed (reveal + one RoundScored per player), then the
     # results screen shows the revealed worth, winner, price paid and each player's profit +
     # running total.
@@ -776,7 +984,10 @@ slices:
           - v: Todo / Auction progress
             props: { lotIndex: 1, totalLots: 2, resolvedLotCount: 2, hasNextLot: false }
 
-  # Fires when Auction progress shows hasNextLot. Presents the next lot by index.
+  # Fires when Auction progress shows hasNextLot. Presents the next lot by index. The gate is
+  # the body's own as well (docs/adr/023), so the command is refused when sent out of turn:
+  #   x: LotNotResolved — the current lot is not revealed yet.
+  #   x: NoNextLot      — the current lot is the last one (End Auction is what follows).
   ✍️ Next Lot:
     steps:
       - e: Game / LotRevealed
@@ -785,10 +996,14 @@ slices:
       - c: AskNextLot
         props:
           gameId: Guid
+        during: started
+        otherwise: { lobby: AuctionNotStarted, ended: AuctionAlreadyEnded }
+      - x: LotNotResolved
+      - x: NoNextLot
       - e: Game / NextLotStarted
         props:
           gameId: Guid
-          lotIndex: int
+          lotIndex: int (1..)             # the lot after the current one: never the first
       - v: Lot card
     # Decider-true GWT: given the folded State / Game (current lot resolved, another remains —
     # hasNextLot derived true), when AskNextLot, then NextLotStarted at the next index. The gate
@@ -807,6 +1022,30 @@ slices:
         then:
           - e: Game / NextLotStarted
             props: { lotIndex: 1 }
+      cannot ask the next lot before the current one is revealed:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 0
+              lots: [lot0BothIn, lot1Fresh]
+        when:
+          - c: AskNextLot
+            props: { gameId: gameId }
+        then:
+          - x: LotNotResolved
+      cannot ask the next lot after the last one:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 1
+              lots: [lot0Scored, lot1Profits0And5]
+        when:
+          - c: AskNextLot
+            props: { gameId: gameId }
+        then:
+          - x: NoNextLot
 
   # --- End (System processor) ----------------------------------------------
 
@@ -822,17 +1061,22 @@ slices:
       - c: EndAuction
         props:
           gameId: Guid
+        during: started
+        otherwise: { lobby: AuctionNotStarted, ended: AuctionAlreadyEnded }   # an auction ends once, and only a started one
+      - x: LotsRemain
       - e: Game / AuctionEnded
         props:
           gameId: Guid
-          finalScoreboard: ScoreboardEntry[]   # { playerId: Guid, playerName: string, totalScore: int }
+          finalScoreboard: ScoreboardEntry[]
           winnerIds: Guid[]                     # all players tied at the HIGHEST total
           endedAt: DateTimeOffset
+        enters: ended
       - v: Scoreboard
     # Decider-true GWT: given the folded State / Game (all lots resolved, none left -> hasNextLot
     # derived false), when EndAuction, then AuctionEnded with the scoreboard and the
-    # HIGHEST-total winner(s). No x: — the hasNextLot gate makes End Auction / Next Lot mutually
-    # exclusive and each fires once per LotRevealed.
+    # HIGHEST-total winner(s). x: LotsRemain while a lot is left to play: the current one is not
+    # revealed, or another follows it. End Auction / Next Lot are mutually exclusive by the
+    # body's own gates (docs/adr/023), as they were by the hasNextLot gate of the processor.
     tests:
       highest score wins:
         given:
@@ -868,13 +1112,39 @@ slices:
               finalScoreboard: [sbMartin15, sbNils15]
               winnerIds: [martinId, nilsId]   # equal highest total -> shared win
               endedAt: endedAt
+      cannot end while lots remain:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 0
+              players: [hostMartin, playerNils]
+              lots: [lot0Scored, lot1Fresh]
+        when:
+          - c: EndAuction
+            props: { gameId: gameId }
+        then:
+          - x: LotsRemain
+      cannot end before the last lot is revealed:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentLotIndex: 1
+              players: [hostMartin, playerNils]
+              lots: [lot0Scored, lot1BothIn]
+        when:
+          - c: EndAuction
+            props: { gameId: gameId }
+        then:
+          - x: LotsRemain
 
   👀 Final Standings:
     steps:
       - v: Scoreboard
         props:
           gameId: Guid
-          finalScoreboard: ScoreboardEntry[]   # { playerId: Guid, playerName: string, totalScore: int }
+          finalScoreboard: ScoreboardEntry[]
           winnerIds: Guid[]   # all players tied at the HIGHEST total
     # Projection GT: AuctionEnded already carries the computed scoreboard + winnerIds (HIGHEST
     # total wins; ties share), so the final screen projects them straight through.
@@ -914,7 +1184,7 @@ slices:
   # (ADR 017); the fixture definitions live in Blindbudet.Domain.Tests/Fixtures.cs. The bids
   # map holds a raw decimal amount per player, folded in event-log order.
   #
-  # Player fixtures (Player = { playerId: Guid, name: string, isHost: bool }), reused by the
+  # Player fixtures (Player: see `types:`), reused by the
   # Join / Start / Bid GWTs:
   #   hostMartin = { playerId: martinId, name: Martin, isHost: true }
   #   playerNils = { playerId: nilsId,   name: Nils,   isHost: false }
@@ -926,28 +1196,124 @@ slices:
   👀 Decision Model:
     steps:
       - s: Game
+        absent: AuctionNotFound
         props:
           gameId: Guid
           joinCode: Guid
-          phase: AuctionPhase (lobby|started|ended)
+          packId: string                       # slug of the pack the deck was drawn from (AuctionOpened)
+          phase: AuctionPhase
           hostPlayerId: Guid
-          players: Player[]              # { playerId: Guid, name: string, isHost: bool }
-          currentLotIndex: int
-          lots: IReadOnlyList<LotRound>  # the fixed deck loaded up front + how each is being bid on
-          # LotRound = {
-          #   lot: Lot,                                       # immutable card from AuctionOpened: { description, unit: string; trueWorth: decimal } — hidden worth, no precomputed result
-          #   bids: IReadOnlyDictionary<Guid, decimal>,       # this lot's hidden bids; key=playerId, value=amount; folded in event-log order
-          #   trueWorth: decimal?,                            # revealed at reveal (null before) = lot.trueWorth surfaced onto the stream
-          #   winnerIds: IReadOnlyList<Guid>,                 # all players on the winning bid (empty before reveal / if all overbid)
-          #   pricePaid: decimal?,                            # the winning bid (null before reveal; 0 if no winner)
-          #   profits: IReadOnlyDictionary<Guid, int>,        # per-player profit, set at reveal; key=playerId
-          #   resolved: bool }
+          players: Player[]
+          currentLotIndex: int (-1..) = -1     # -1 until the auction starts: the lobby has no current lot
+          lots: LotRound[]                     # the fixed deck loaded up front + how each is being bid on
+          finalScoreboard: ScoreboardEntry[]   # folded from AuctionEnded (empty before)
+          winnerIds: Guid[]                    # folded from AuctionEnded (empty before)
           # DERIVED (computed, NOT stored — single source of truth in lots + players):
           #   pendingBidPlayerIds(i)  = players.Keys − lots[i].bids.Keys
           #   allBidsIn(i)            = pendingBidPlayerIds(i) is empty
-          #   currentLotResolved      = lots[currentLotIndex].resolved
+          #   inDeck(i)               = 0 <= i < lots.Count
+          #   isCurrent(i)            = i == currentLotIndex AND inDeck(i)
+          #   isPlayer(p)             = p is the playerId of one of players
+          #   isResolved(i)           = inDeck(i) AND lots[i].resolved
+          #   currentLotResolved      = isResolved(currentLotIndex)
           #   hasNextLot              = currentLotIndex + 1 < lots.Count
           #   totalScore(p)           = Σ over resolved lots of profits[p]
+        # A function of the state that a predicate below may read. Its body is hand-written (a
+        # member of AuctionState), so an invariant that stands on one is independent of the
+        # bodies in its logic and not in its vocabulary.
+        derived:
+          totalScore: Guid -> int
+        # INVARIANTS (docs/adr/028; specs/CLAUDE.md, "Invariants"). What must never happen, in
+        # every state an accepted decision leaves behind. The scenarios above show that a thing
+        # can happen; each sentence below is checked on every state of the generated random
+        # histories (Histories.g.cs), and one that no state exercised fails the run like a
+        # broken one. `during:` lists the positions it speaks of; without it, every phase.
+        invariants:
+          # --- the roster ---
+          names in the roster are unique:
+            holds: all p in players, count(q in players where q.name == p.name) == 1
+          # NOT DECLARED, the owner's call: "player ids are unique"
+          #   (all p in players, count(q in players where q.playerId == p.playerId) == 1).
+          # It holds exactly when the context mints distinct ids. The decider trusts its context
+          # for that (docs/adr/023) and the id source of the random histories repeats an id 1
+          # time in 100, so the sentence was red on its first run (3 of 400 histories). Whether
+          # a join is refused or the context trusted is a product question; until it is
+          # answered the sentence would be a statement about the test's seam.
+          there is exactly one host, and it is the host player:
+            holds:
+              - count(p in players where p.isHost) == 1
+              - all p in players where p.isHost, p.playerId == hostPlayerId
+          an auction that has started has at least two players:
+            during: [started, ended]
+            holds: count(players) >= 2
+          # --- the deck, and where the auction is in it ---
+          an auction has a lot to play:
+            holds: count(lots) >= 1
+          the lobby has no current lot:
+            during: lobby
+            holds: currentLotIndex == -1
+          once an auction has started, the current lot is a lot of the deck:
+            during: [started, ended]
+            holds: 0 <= currentLotIndex < count(lots)
+          every lot before the current one is resolved:
+            holds: all l at i in lots where i < currentLotIndex, l.resolved
+          a lot after the current one is untouched:
+            holds: all l at i in lots where i > currentLotIndex, l.bids is empty and not l.resolved
+          an ended auction has resolved every lot:
+            during: ended
+            holds: all l in lots, l.resolved
+          # --- who holds what, and when ---
+          every bidder is a player:
+            holds: all l in lots, all (p, _) in l.bids, any q in players, q.playerId == p
+          a resolved lot holds a bid and a profit for every player:
+            holds: all l in lots where l.resolved, all q in players, q.playerId in l.bids and q.playerId in l.profits
+          an unresolved lot shows nothing of its outcome:
+            holds: all l in lots where not l.resolved, l.trueWorth is none and l.pricePaid is none and l.winnerIds is empty and l.profits is empty
+          a resolved lot shows its worth, the worth of its card, and a price:
+            holds:
+              - all l in lots where l.resolved, l.trueWorth is set and l.pricePaid is set
+              - all l in lots, all w in l.trueWorth, w == l.lot.trueWorth
+          # --- the 0-100 rule: an overbid is out, the highest valid bid wins, the win is shared ---
+          the winners of a lot placed the price paid, and no valid bid is higher:
+            holds:
+              - all l in lots, all price in l.pricePaid, all w in l.winnerIds, any (p, b) in l.bids, p == w and b == price
+              - all l in lots where count(l.winnerIds) > 0, all price in l.pricePaid, price <= l.lot.trueWorth
+              - all l in lots, all price in l.pricePaid, all (_, b) in l.bids where b <= l.lot.trueWorth, b <= price
+              - all l in lots where count(l.winnerIds) > 0, all price in l.pricePaid, all (p, b) in l.bids where b == price, p in l.winnerIds
+          a player who bid over the worth is not among the winners and scores nothing:
+            holds:
+              - all l in lots, all (p, b) in l.bids where b > l.lot.trueWorth, p not in l.winnerIds
+              - all l in lots where l.resolved, all (p, b) in l.bids where b > l.lot.trueWorth, all (q, v) in l.profits where q == p, v == 0
+          if every bid is an overbid there is no winner and nothing is paid:
+            holds: all l in lots where l.resolved, (all (_, b) in l.bids, b > l.lot.trueWorth) implies (l.winnerIds is empty and all price in l.pricePaid, price == 0)
+          if there is no winner every bid is an overbid:
+            holds: all l in lots where l.resolved and l.winnerIds is empty, all (_, b) in l.bids, b > l.lot.trueWorth
+          a player who bid exactly the worth wins and scores exactly ten:
+            holds:
+              - all l in lots where l.resolved, all (p, b) in l.bids where b == l.lot.trueWorth, p in l.winnerIds
+              - all l in lots where l.resolved, all (p, b) in l.bids where b == l.lot.trueWorth, all (q, v) in l.profits where q == p, v == 10
+          whoever is not a winner of a lot scores nothing, and the winners score the same:
+            holds:
+              - all l in lots, all (p, v) in l.profits where p not in l.winnerIds, v == 0
+              - all l in lots, all (p, v) in l.profits where p in l.winnerIds, all (q, w) in l.profits where q in l.winnerIds, v == w
+          a total is never negative:
+            holds: all p in players, totalScore(p.playerId) >= 0
+          # --- the end: HIGHEST total wins, ties share ---
+          nothing is on the scoreboard before the auction ends:
+            during: [lobby, started]
+            holds: finalScoreboard is empty and winnerIds is empty
+          the winners are exactly the players at the highest total, and there is one:
+            during: ended
+            holds:
+              - count(winnerIds) > 0
+              - all w in winnerIds, any p in players, p.playerId == w
+              - all p in players where p.playerId in winnerIds, all q in players, totalScore(p.playerId) >= totalScore(q.playerId)
+              - all p in players where p.playerId not in winnerIds, any q in players, totalScore(q.playerId) > totalScore(p.playerId)
+          the final scoreboard lists every player once, with their name and total:
+            during: ended
+            holds:
+              - count(finalScoreboard) == count(players)
+              - all p in players, count(e in finalScoreboard where e.playerId == p.playerId and e.playerName == p.name and e.totalScore == totalScore(p.playerId)) == 1
     tests:
       state folds a bid into the decision model:
         given:

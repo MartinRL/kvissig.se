@@ -169,7 +169,7 @@ string KeyOf(Question q) =>
 
 int Band(Question q)
 {
-    var norm = Decider.NormalizeDifference(Math.Abs(q.ValueA - q.ValueB), Math.Max(q.ValueA, q.ValueB));
+    var norm = Decider.NormalizeDifference(Decider.Distance(q.ValueA, q.ValueB), Math.Max(q.ValueA, q.ValueB));
     if (norm <= thresholds[0]) return 0;
     if (norm <= thresholds[1]) return 1;
     if (norm <= thresholds[2]) return 2;

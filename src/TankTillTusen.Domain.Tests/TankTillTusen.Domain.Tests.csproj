@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <AdditionalFiles Include="..\..\specs\tank-till-tusen.em.yaml" EmlangPrefix="Tank" />
+    <!-- The linter's configuration: the build ignores the rules `em lint` ignores (ADR 025). -->
+    <AdditionalFiles Include="..\..\.emlang.yaml" />
     <ProjectReference Include="..\Emlang.Generators\Emlang.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

@@ -4,29 +4,8 @@ using System.Text;
 namespace MerEllerMindre.Domain;
 
 /// <summary>
-/// A single question card. Compares two things (ItemA, ItemB), each with a hidden
-/// raw value (ValueA, ValueB) on a shared Unit. Carries NO precomputed answer —
-/// ScoreQuestion derives direction + normalized difference from the raw values.
-/// Convention: Mer = ItemA holds the larger value (the author phrases the sentence so).
-/// DifferencePrompt is the per-card wording for the raw-difference guess (e.g.
-/// "Hur många miljoner invånare skiljer det?") — the player answers it in the card's unit.
-/// Raw values are decimal so the author's exact figures round-trip without binary drift.
-/// Source is the optional citation shown on the results screen (loggor-mini packs carry it;
-/// 7-column packs leave it null).
-/// </summary>
-public record Question(
-    string QuestionText,
-    string ItemA,
-    string ItemB,
-    decimal ValueA,
-    decimal ValueB,
-    string Unit,
-    string DifferencePrompt,
-    string? Source = null
-);
-
-/// <summary>
-/// A deck of question cards. PackId is a filename slug (e.g. "mer-eller-mindre").
+/// A deck of question cards. PackId is a filename slug (e.g. "mer-eller-mindre"). The card
+/// itself (Question) is generated from the spec's `types:` (ADR 030); the parser below builds it.
 /// </summary>
 public record QuestionPack(
     string PackId,
@@ -35,6 +14,9 @@ public record QuestionPack(
 )
 {
     public int QuestionCount => Questions.Count;
+
+    /// <summary>The row of the spec's Pack catalog view that shows this pack.</summary>
+    public PackRow Row => new(PackId: PackId, Name: Name, QuestionCount: QuestionCount);
 }
 
 /// <summary>

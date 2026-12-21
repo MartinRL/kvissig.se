@@ -22,6 +22,9 @@ public static class Fixtures
 
     public static readonly AuctionPack Pack = new("blindbudet", "Blindbudet", [Lot0, Lot1]);
 
+    /// <summary>A pack with no lot: the decider refuses to open an auction on it.</summary>
+    public static readonly AuctionPack EmptyPack = new("empty-pack", "Empty pack", []);
+
     /// <summary>A 10-lot "mini"-slug pool, to exercise round-sampling (MiniAuctionSize = 7).</summary>
     public static readonly AuctionPack MiniPack = new(
         "blindbudet-mini",
@@ -96,9 +99,9 @@ public static class Fixtures
 
     /// <summary>
     /// Stub context: a fixed clock at Now; FindPack resolves the 2-lot fixture pack for
-    /// "blindbudet" and the 10-lot MiniPack for "blindbudet-mini", else null. NextRandom is
-    /// fixed to 0 so Fisher-Yates is deterministic in tests. NewGuid is real (minted values
-    /// asserted only by presence).
+    /// "blindbudet", the 10-lot MiniPack for "blindbudet-mini" and the pack with no lot for
+    /// "empty-pack", else null. NextRandom is fixed to 0 so Fisher-Yates is deterministic in
+    /// tests. NewGuid is real (minted values asserted only by presence).
     /// </summary>
     public static readonly AuctionContext Context = new(
         NewGuid: Guid.NewGuid,
@@ -107,6 +110,7 @@ public static class Fixtures
         {
             "blindbudet" => Pack,
             "blindbudet-mini" => MiniPack,
+            "empty-pack" => EmptyPack,
             _ => null
         },
         NextRandom: _ => 0

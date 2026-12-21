@@ -4,18 +4,8 @@ using System.Text;
 namespace Blindbudet.Domain;
 
 /// <summary>
-/// A single auction lot. Carries a hidden <see cref="TrueWorth"/> (the exact author figure,
-/// decimal so sv-SE magnitudes round-trip without binary drift) and NO precomputed result —
-/// RevealLot derives winner/pricePaid/profit from the bids + trueWorth at reveal.
-/// </summary>
-public record Lot(
-    string Description,
-    decimal TrueWorth,
-    string Unit
-);
-
-/// <summary>
-/// A deck of auction lots. PackId is a filename slug (e.g. "blindbudet").
+/// A deck of auction lots. PackId is a filename slug (e.g. "blindbudet"). The lot card itself
+/// (Lot) is generated from the spec's `types:` (ADR 030); the parser below builds it.
 /// </summary>
 public record AuctionPack(
     string PackId,
@@ -24,6 +14,9 @@ public record AuctionPack(
 )
 {
     public int LotCount => Lots.Count;
+
+    /// <summary>The row of the spec's Pack catalog view that shows this pack.</summary>
+    public PackRow Row => new(PackId: PackId, Name: Name, LotCount: LotCount);
 }
 
 /// <summary>

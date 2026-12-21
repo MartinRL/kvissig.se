@@ -28,6 +28,9 @@ public static class Fixtures
     public static readonly QuestionPack Pack =
         new("mer-eller-mindre", "Mer eller Mindre", [Question0, Question1]);
 
+    /// <summary>A pack with no card: the decider refuses to open a game on it.</summary>
+    public static readonly QuestionPack EmptyPack = new("empty-pack", "Empty pack", []);
+
     /// <summary>A fixed clock so timestamp pins are deterministic in tests.</summary>
     public static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
@@ -123,7 +126,12 @@ public static class Fixtures
     public static readonly GameContext Context = new(
         NewGuid: Guid.NewGuid,
         Now: () => Now,
-        FindPack: slug => slug == "mer-eller-mindre" ? Pack : null,
+        FindPack: slug => slug switch
+        {
+            "mer-eller-mindre" => Pack,
+            "empty-pack" => EmptyPack,
+            _ => null
+        },
         NextRandom: Random.Shared.Next
     );
 

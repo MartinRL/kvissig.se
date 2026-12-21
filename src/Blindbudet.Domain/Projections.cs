@@ -1,77 +1,12 @@
 namespace Blindbudet.Domain;
 
 /// <summary>
-/// Read-model views (spec `v:` elements). Each is a pure projection of the folded
-/// AuctionState — view data is DERIVED, never stored. Per-player ordering follows
-/// AuctionState.Players order. (Auction Catalog is NOT here — it is Web-only reference data
-/// read straight from the CSV catalog, like MEM's Quiz Catalog.)
-/// </summary>
-public record RosterView(
-    Guid GameId,
-    Guid JoinCode,
-    IReadOnlyList<Player> Players
-);
-
-public record LotCardView(
-    Guid GameId,
-    int LotIndex,
-    int TotalLots,
-    string Description,
-    string Unit
-);
-
-public record BidProgressView(
-    Guid GameId,
-    int LotIndex,
-    IReadOnlyList<Guid> SubmittedPlayerIds,
-    IReadOnlyList<Guid> PendingPlayerIds
-);
-
-/// <summary>One row of the Outstanding-bids todo list: who still owes a bid on a lot.</summary>
-public record OutstandingBid(
-    int LotIndex,
-    IReadOnlyList<Guid> PendingPlayerIds,
-    bool AllBidsIn
-);
-
-public record OutstandingBidsView(
-    Guid GameId,
-    IReadOnlyList<OutstandingBid> Lots
-);
-
-/// <summary>Per-player round-results row: the profit on this lot + running total.</summary>
-public record PlayerProfit(
-    Guid PlayerId,
-    int Profit,
-    int TotalScore
-);
-
-public record RoundScoresView(
-    Guid GameId,
-    int LotIndex,
-    decimal TrueWorth,
-    IReadOnlyList<Guid> WinnerIds,
-    decimal PricePaid,
-    IReadOnlyList<PlayerProfit> PlayerProfits
-);
-
-public record AuctionProgressView(
-    Guid GameId,
-    int LotIndex,
-    int TotalLots,
-    int ResolvedLotCount,
-    bool HasNextLot
-);
-
-public record ScoreboardView(
-    Guid GameId,
-    IReadOnlyList<ScoreboardEntry> FinalScoreboard,
-    IReadOnlyList<Guid> WinnerIds
-);
-
-/// <summary>
-/// Pure projections (AuctionState -> View). The Web shell folds the event stream via
-/// Decider.Fold, then projects the view it needs to render.
+/// Pure projections (AuctionState -> View): one per `v:` element of the spec. The Web shell folds
+/// the event stream via Decider.Fold, then projects the view it needs to render. View data is
+/// DERIVED, never stored; per-player ordering follows AuctionState.Players order. The view records
+/// and their rows are generated from the spec (Views.g.cs from the `v:` elements, Types.g.cs
+/// from `types:`: ADR 030); what is written here is how each is read off the state.
+/// (Pack catalog is not a projection of the state: it is read off the CSV catalog, AuctionPack.Row.)
 /// </summary>
 public static class Projections
 {

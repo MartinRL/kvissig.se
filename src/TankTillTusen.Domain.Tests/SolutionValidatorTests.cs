@@ -62,4 +62,28 @@ public class SolutionValidatorTests
     {
         SolutionValidator.Validate(Puzzle0, new Solution([new Step(0, Operator.Mul, 1)], 9)).Should().BeNull();
     }
+
+    /// <summary>In 32 bits 65536 × 65536 is 0 and 46341 × 46341 is below zero: both were
+    /// "results", and a build ending there was accepted and scored with a reached value that
+    /// the spec says cannot exist (`reachedValue: int (1..)`). Found by the generated random
+    /// histories (ADR 026).</summary>
+    [Fact]
+    public void a_product_too_large_for_an_int_is_rejected()
+    {
+        SolutionValidator.Validate(P(65536, 65536), new Solution([new Step(0, Operator.Mul, 1)], 2)).Should().BeNull();
+        SolutionValidator.Validate(P(46341, 46341), new Solution([new Step(0, Operator.Mul, 1)], 2)).Should().BeNull();
+    }
+
+    [Fact]
+    public void a_sum_too_large_for_an_int_is_rejected()
+    {
+        SolutionValidator.Validate(P(int.MaxValue, 1), new Solution([new Step(0, Operator.Add, 1)], 2)).Should().BeNull();
+    }
+
+    [Fact]
+    public void the_largest_int_is_still_a_result()
+    {
+        SolutionValidator.Validate(P(int.MaxValue - 1, 1), new Solution([new Step(0, Operator.Add, 1)], 2)).Should().Be(int.MaxValue);
+        SolutionValidator.Validate(P(46340, 46340), new Solution([new Step(0, Operator.Mul, 1)], 2)).Should().Be(2147395600);
+    }
 }

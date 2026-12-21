@@ -1,9 +1,11 @@
-# emlang configuration (decider dialect, emlang-v0.4.0)
+# emlang configuration (decider dialect). Read by `em lint` AND by the build: this file is an
+# AdditionalFiles item of the six projects that generate from a spec, and the generator ignores
+# exactly the rules listed here (docs/adr/025). A rule that is not listed and warns is a
+# compiler warning (EM0003), and the Domain projects treat warnings as errors.
 # Docs: https://github.com/MartinRL/xmlang/blob/main/emlang-dialect.md
 
 lint:
   ignore:
-    # RFC emlang-0004 coverage rules fire on every existing model; suppressed until the
-    # (command × phase) matrix and the projection tests are filled in deliberately.
-    - em-phase-transition-uncovered
+    # The projection-test coverage rule fires on every model; suppressed until those tests
+    # are filled in deliberately. (The command-by-phase rule is gone: the lifecycle is declared.)
     - em-view-prop-untraced

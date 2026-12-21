@@ -1,74 +1,17 @@
 namespace TankTillTusen.Domain;
 
 /// <summary>
-/// Game lifecycle. The spec's meaningful set is lobby|started|ended; NotCreated is a C#
-/// deviation — the empty-stream sentinel for Initial, so GameNotFound = NotCreated.
-/// </summary>
-public enum TankPhase
-{
-    NotCreated,
-    Lobby,
-    Started,
-    Ended
-}
-
-public record Player(
-    Guid PlayerId,
-    string Name,
-    bool IsHost
-);
-
-/// <summary>
-/// The immutable puzzle card plus how it is being solved. The whole set is loaded up front (one
-/// PuzzleRound per generated Puzzle). Each hidden solution folds into Solutions in event-log
-/// order. At score, SampleSolution/ReachedValues/RoundScores are set and Scored flips true.
+/// The hand-written part of TankState: its DERIVED members, the functions of the folded state
+/// that a declaration cannot say. The record itself (its props, what each starts at, Initial)
+/// is generated from the `s: Game` element of specs/tank-till-tusen.em.yaml (State.g.cs), and the
+/// enums and records it holds from the spec's `types:` (Types.g.cs): ADR 030.
 ///
-/// The per-player maps are keyed by playerId — a deliberate deviation from the constitution's
-/// IReadOnlyList&lt;T&gt; rule for the keyed decision model (see spec). Wire events stay flat
-/// with an explicit playerId; only the folded State is keyed.
-/// </summary>
-public record PuzzleRound
-{
-    public required Puzzle Puzzle { get; init; }
-    public DateTimeOffset? StartedAt { get; init; }
-    public IReadOnlyDictionary<Guid, Solution> Solutions { get; init; } = new Dictionary<Guid, Solution>();
-    public Solution? SampleSolution { get; init; }
-    public IReadOnlyDictionary<Guid, int> ReachedValues { get; init; } = new Dictionary<Guid, int>();
-    public IReadOnlyDictionary<Guid, int> RoundScores { get; init; } = new Dictionary<Guid, int>();
-    public bool Scored { get; init; }
-}
-
-/// <summary>
-/// A row of the final scoreboard, carried on GameEnded.
-/// </summary>
-public record ScoreboardEntry(
-    Guid PlayerId,
-    string PlayerName,
-    int TotalScore
-);
-
-/// <summary>
 /// TankState is derived by folding events through Evolve. Never stored directly — always
-/// reconstructed from events. Progress/pending/totals + the round deadline are DERIVED
-/// (methods), not stored, so rounds + players are the single source of truth.
+/// reconstructed from events. Progress/pending/totals are DERIVED (members below), not
+/// stored, so rounds + players are the single source of truth.
 /// </summary>
-public record TankState
+public partial record TankState
 {
-    public Guid GameId { get; init; }
-    public Guid JoinCode { get; init; }
-    public TankPhase Phase { get; init; } = TankPhase.NotCreated;
-    public Guid HostPlayerId { get; init; }
-    public IReadOnlyList<Player> Players { get; init; } = [];
-    public int CurrentRoundIndex { get; init; } = -1;
-    public IReadOnlyList<PuzzleRound> Rounds { get; init; } = [];
-
-    // Folded from GameEnded so the Final Standings projection passes them straight through
-    // (the scoreboard is computed in Decide/EndGame; Evolve just records it).
-    public IReadOnlyList<ScoreboardEntry> FinalScoreboard { get; init; } = [];
-    public IReadOnlyList<Guid> WinnerIds { get; init; } = [];
-
-    public static TankState Initial => new();
-
     /// <summary>Players who have not yet submitted a solution for round i.</summary>
     public IReadOnlyList<Guid> PendingPlayerIds(int i) =>
         Players
@@ -97,8 +40,21 @@ public record TankState
     public bool ReadyToScore(int i, DateTimeOffset now) =>
         AllSolutionsIn(i) || DeadlinePassed(i, now);
 
-    /// <summary>Whether the current round has been scored.</summary>
-    public bool CurrentRoundScored => Rounds[CurrentRoundIndex].Scored;
+    /// <summary>Whether i names a round of the set.</summary>
+    public bool InDeck(int i) => i >= 0 && i < Rounds.Count;
+
+    /// <summary>Whether i names the round being played. False for every i while there is no
+    /// current round (the current index is -1 before the start).</summary>
+    public bool IsCurrent(int i) => i == CurrentRoundIndex && InDeck(i);
+
+    /// <summary>Whether the id is that of a player of this game.</summary>
+    public bool IsPlayer(Guid playerId) => Players.Any(p => p.PlayerId == playerId);
+
+    /// <summary>Whether i names a round of the set that has been scored.</summary>
+    public bool IsScored(int i) => InDeck(i) && Rounds[i].Scored;
+
+    /// <summary>Whether the current round has been scored. False while there is none.</summary>
+    public bool CurrentRoundScored => IsScored(CurrentRoundIndex);
 
     /// <summary>Whether another round follows the current one.</summary>
     public bool HasNextPuzzle => CurrentRoundIndex + 1 < Rounds.Count;
@@ -108,4 +64,12 @@ public record TankState
         Rounds
             .Where(r => r.Scored)
             .Sum(r => r.RoundScores.TryGetValue(playerId, out var s) ? s : 0);
+
+    /// <summary>Whether the solution a player holds for round i replays to a value on that
+    /// round's puzzle. Declared in the spec as a derived prop (`solutionReplays`) for the
+    /// invariant that every stored solution does: the decider reads it nowhere.</summary>
+    public bool SolutionReplays(int i, Guid playerId) =>
+        InDeck(i)
+        && Rounds[i].Solutions.TryGetValue(playerId, out var solution)
+        && SolutionValidator.Validate(Rounds[i].Puzzle, solution) is not null;
 }

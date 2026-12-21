@@ -1,78 +1,12 @@
 namespace TankTillTusen.Domain;
 
 /// <summary>
-/// Read-model views (spec `v:` elements). Each is a pure projection of the folded TankState —
-/// view data is DERIVED, never stored. Per-player ordering follows TankState.Players order.
-/// (Quiz Catalog is NOT here — it is Web-only reference data, a single fixed v1 "Spela".)
-/// </summary>
-public record RosterView(
-    Guid GameId,
-    Guid JoinCode,
-    IReadOnlyList<Player> Players
-);
-
-public record PuzzleView(
-    Guid GameId,
-    int RoundIndex,
-    int TotalRounds,
-    IReadOnlyList<int> Numbers,
-    int Target,
-    DateTimeOffset Deadline
-);
-
-public record SolutionProgressView(
-    Guid GameId,
-    int RoundIndex,
-    IReadOnlyList<Guid> SubmittedPlayerIds,
-    IReadOnlyList<Guid> PendingPlayerIds
-);
-
-/// <summary>One row of the Outstanding-solutions todo: who still owes a solution on a round.</summary>
-public record OutstandingSolution(
-    int RoundIndex,
-    IReadOnlyList<Guid> PendingPlayerIds,
-    bool AllSolutionsIn,
-    DateTimeOffset? Deadline
-);
-
-public record OutstandingSolutionsView(
-    Guid GameId,
-    IReadOnlyList<OutstandingSolution> Rounds
-);
-
-/// <summary>Per-player round-results row: the value reached this round + score + running total.</summary>
-public record PlayerResult(
-    Guid PlayerId,
-    int? ReachedValue,
-    int RoundScore,
-    int TotalScore
-);
-
-public record RoundScoresView(
-    Guid GameId,
-    int RoundIndex,
-    int Target,
-    Solution SampleSolution,
-    IReadOnlyList<PlayerResult> PlayerResults
-);
-
-public record GameProgressView(
-    Guid GameId,
-    int RoundIndex,
-    int TotalRounds,
-    int ResolvedRoundCount,
-    bool HasNextPuzzle
-);
-
-public record ScoreboardView(
-    Guid GameId,
-    IReadOnlyList<ScoreboardEntry> FinalScoreboard,
-    IReadOnlyList<Guid> WinnerIds
-);
-
-/// <summary>
-/// Pure projections (TankState -> View). The Web shell folds the event stream via Decider.Fold,
-/// then projects the view it needs to render.
+/// Pure projections (TankState -> View): one per `v:` element of the spec. The Web shell folds
+/// the event stream via Decider.Fold, then projects the view it needs to render. View data is
+/// DERIVED, never stored; per-player ordering follows TankState.Players order. The view records
+/// and their rows are generated from the spec (Views.g.cs from the `v:` elements, Types.g.cs
+/// from `types:`: ADR 030); what is written here is how each is read off the state.
+/// (Difficulty catalog is not here: it is Web-only reference data, a single fixed v1 "Spela".)
 /// </summary>
 public static class Projections
 {

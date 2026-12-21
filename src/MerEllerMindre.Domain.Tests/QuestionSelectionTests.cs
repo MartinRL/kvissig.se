@@ -16,7 +16,7 @@ public class QuestionSelectionTests
 
     private static int Band(Question q)
     {
-        var norm = Decider.NormalizeDifference(Math.Abs(q.ValueA - q.ValueB), Math.Max(q.ValueA, q.ValueB));
+        var norm = Decider.NormalizeDifference(Decider.Distance(q.ValueA, q.ValueB), Math.Max(q.ValueA, q.ValueB));
         return norm switch { <= 20 => 0, <= 60 => 1, <= 85 => 2, _ => 3 };
     }
 

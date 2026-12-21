@@ -5,10 +5,23 @@ namespace TankTillTusen.Domain;
 /// - Evolve: (State, Event) -> State
 /// - Decide: (State, Command, TankContext) -> Result&lt;Event[]&gt;
 ///
-/// The exhaustive union switches are GENERATED from the emlang spec (Decider.g.cs, ADR 018);
-/// this file holds the case BODIES as partial-method implementations — a new e:/c: in the
-/// spec is a CS8795 compile error until its body is written here. Business failures are
-/// values on the Result failure track, never thrown exceptions (ROP; see ADR 006). A THIRD
+/// The exhaustive union switches are GENERATED from the emlang spec (Decider.g.cs, ADR 018),
+/// and so is the lifecycle the spec declares (ADR 022): Decide refuses a command outside its
+/// `during:` positions before a body here runs (the empty state answers the model's `absent:`
+/// rejection, every other position the command's `otherwise:`), and Evolve sets the phase an
+/// event `enters:` after the body here has folded the rest. This file holds the case BODIES
+/// as partial-method implementations and nothing of the lifecycle: no guard on the empty
+/// state or on the phase, and no phase assignment. A decide body returns the type of its own
+/// slice (ADR 029): DecideX returns XDecision, a generated union of the rejections the slice
+/// of X lists as x: steps and of Ok with the events that follow X there. Nothing else is a
+/// case of it, so a lifecycle rejection, or a rejection or an event of another slice, does
+/// not compile here; the generated guard widens the answer to the decider's Result.
+/// What a body does guard is its own gates (ADR 023): who sends the command, which round it
+/// names, and whether the round being played is finished. The decider refuses these itself;
+/// it does not rely on the web shell never sending them.
+/// A new e:/c: in the spec is a CS8795 compile error until its body is written here.
+/// Business failures are values on the Result failure track, never thrown exceptions (ROP;
+/// see ADR 006). A THIRD
 /// Decider beside MEM's and BlindBudet's — independent. LOWEST total wins (like MEM,
 /// OPPOSITE of BlindBudet).
 /// </summary>
@@ -39,7 +52,6 @@ public static partial class Decider
             GameId = e.GameId,
             JoinCode = e.JoinCode,
             HostPlayerId = e.HostPlayerId,
-            Phase = TankPhase.Lobby,
             Players = [new Player(e.HostPlayerId, e.HostName, IsHost: true)],
             Rounds = e.Puzzles.Select(p => new PuzzleRound { Puzzle = p }).ToList()
         };
@@ -53,7 +65,6 @@ public static partial class Decider
     private static partial TankState EvolveGameStarted(TankState state, GameStarted e) =>
         state with
         {
-            Phase = TankPhase.Started,
             CurrentRoundIndex = e.FirstRoundIndex,
             Rounds = MapRound(state.Rounds, e.FirstRoundIndex, r => r with { StartedAt = e.StartedAt })
         };
@@ -102,113 +113,118 @@ public static partial class Decider
     private static partial TankState EvolveGameEnded(TankState state, GameEnded e) =>
         state with
         {
-            Phase = TankPhase.Ended,
             FinalScoreboard = e.FinalScoreboard,
             WinnerIds = e.WinnerIds
         };
 
-    private static partial Result<TankEvent[]> DecideOpenLobby(TankState state, OpenLobby command, TankContext context)
+    private static partial OpenLobbyDecision DecideOpenLobby(TankState state, OpenLobby command, TankContext context)
     {
         if (command.RoundCount is < MinRoundCount or > MaxRoundCount)
-            return new Err(new RoundCountOutOfRange());
+            return new RoundCountOutOfRange();
+
+        // A game needs a puzzle to play. The application's generator deals as many as it is
+        // asked for, but the decider knows its context and not that generator: a set with no
+        // puzzle started, and then every command was refused for ever, "end" included.
+        var puzzles = context.GeneratePuzzles(command.RoundCount, command.Difficulty);
+        if (puzzles.Count == 0)
+            return new PuzzleSetEmpty();
 
         var gameId = context.NewGuid();
         var hostPlayerId = context.NewGuid();
         var joinCode = context.NewGuid();
-        var puzzles = context.GeneratePuzzles(command.RoundCount, command.Difficulty);
 
-        return new Ok<TankEvent[]>([
+        return new Ok<OpenLobbyEvent[]>([
             new LobbyOpened(gameId, hostPlayerId, command.HostName, joinCode, command.Difficulty, puzzles, context.Now())
         ]);
     }
 
-    private static partial Result<TankEvent[]> DecideJoinGame(TankState state, JoinGame command, TankContext context)
+    private static partial JoinGameDecision DecideJoinGame(TankState state, JoinGame command, TankContext context)
     {
-        if (state.Phase == TankPhase.NotCreated)
-            return new Err(new GameNotFound());
-
-        if (state.Phase != TankPhase.Lobby)
-            return new Err(new GameAlreadyStarted());
-
         if (state.Players.Any(p => p.Name == command.PlayerName))
-            return new Err(new NameAlreadyTaken());
+            return new NameAlreadyTaken();
 
         var playerId = context.NewGuid();
 
-        return new Ok<TankEvent[]>([
+        return new Ok<JoinGameEvent[]>([
             new PlayerJoined(state.GameId, playerId, command.PlayerName, context.Now())
         ]);
     }
 
-    private static partial Result<TankEvent[]> DecideStartGame(TankState state, StartGame command, TankContext context)
+    private static partial StartGameDecision DecideStartGame(TankState state, StartGame command, TankContext context)
     {
-        if (state.Phase == TankPhase.NotCreated)
-            return new Err(new GameNotFound());
-
         if (state.Players.Count < 2)
-            return new Err(new NotEnoughPlayers());
+            return new NotEnoughPlayers();
 
-        return new Ok<TankEvent[]>([
+        return new Ok<StartGameEvent[]>([
             new GameStarted(state.GameId, state.HostPlayerId, FirstRoundIndex: 0, context.Now())
         ]);
     }
 
-    private static partial Result<TankEvent[]> DecideSubmitSolution(TankState state, SubmitSolution command, TankContext context)
+    private static partial SubmitSolutionDecision DecideSubmitSolution(TankState state, SubmitSolution command, TankContext context)
     {
-        if (state.Phase == TankPhase.NotCreated)
-            return new Err(new GameNotFound());
+        if (!state.IsPlayer(command.PlayerId))
+            return new PlayerNotInGame();
+
+        // The round gate (ADR 023) answers before AlreadySubmitted: a scored round is closed,
+        // not "you submitted twice". A round that is already scored answers so wherever the
+        // game has moved since; every other round than the one being played is refused, which
+        // covers a later round and any index outside the set, so the set may be indexed with
+        // the round named from here on. DeadlinePassed then guards a late build before we
+        // spend effort replaying it.
+        if (state.IsScored(command.RoundIndex))
+            return new RoundAlreadyScored();
+
+        if (!state.IsCurrent(command.RoundIndex))
+            return new NotCurrentRound();
 
         var round = state.Rounds[command.RoundIndex];
 
-        // Scored is checked before AlreadySubmitted: a scored round is closed, not "you submitted
-        // twice". DeadlinePassed then guards a late build before we spend effort replaying it.
-        if (round.Scored)
-            return new Err(new RoundAlreadyScored());
-
         if (round.Solutions.ContainsKey(command.PlayerId))
-            return new Err(new AlreadySubmitted());
+            return new AlreadySubmitted();
 
         if (state.DeadlinePassed(command.RoundIndex, context.Now()))
-            return new Err(new DeadlinePassed());
+            return new DeadlinePassed();
 
         // Trust boundary: re-validate the build by replay. Null = illegal (operand missing/reused,
         // ÷ uneven, result not > 0, answerIndex out of range).
         if (SolutionValidator.Validate(round.Puzzle, command.Solution) is null)
-            return new Err(new InvalidSolution());
+            return new InvalidSolution();
 
-        return new Ok<TankEvent[]>([
+        return new Ok<SubmitSolutionEvent[]>([
             new SolutionSubmitted(state.GameId, command.PlayerId, command.RoundIndex, command.Solution, context.Now())
         ]);
     }
 
-    private static partial Result<TankEvent[]> DecideScoreRound(TankState state, ScoreRound command, TankContext context)
+    private static partial ScoreRoundDecision DecideScoreRound(TankState state, ScoreRound command, TankContext context)
     {
+        // The same round gate as SubmitSolution: scored answers first, then not-current.
+        if (state.IsScored(command.RoundIndex))
+            return new RoundAlreadyScored();
+
+        if (!state.IsCurrent(command.RoundIndex))
+            return new NotCurrentRound();
+
         var round = state.Rounds[command.RoundIndex];
 
-        if (round.Scored)
-            return new Err(new RoundAlreadyScored());
-
         if (!state.ReadyToScore(command.RoundIndex, context.Now()))
-            return new Err(new NotReadyToScore());
+            return new NotReadyToScore();
 
         var target = round.Puzzle.Target;
 
-        // Replay each submission. A non-submitter has no reachedValue and scores the worst
-        // (100 flat). A stored solution is already validated at submit, so replay yields a value.
-        var reachedByPlayer = state.Players.ToDictionary(
-            p => p.PlayerId,
-            p => round.Solutions.TryGetValue(p.PlayerId, out var solution)
-                ? SolutionValidator.Validate(round.Puzzle, solution)
-                : null);
-
-        var events = new List<TankEvent>
+        var events = new List<ScoreRoundEvent>
         {
             new PuzzleRevealed(state.GameId, command.RoundIndex, round.Puzzle.SampleSolution)
         };
 
         foreach (var player in state.Players)
         {
-            var reached = reachedByPlayer[player.PlayerId];
+            // Replay the submission. A non-submitter has no reachedValue and scores the worst
+            // (100 flat). A stored solution is already validated at submit, so replay yields a
+            // value. Replayed per player, never keyed by id in a dictionary: that threw when
+            // the id source handed two players one id.
+            var reached = round.Solutions.TryGetValue(player.PlayerId, out var solution)
+                ? SolutionValidator.Validate(round.Puzzle, solution)
+                : null;
 
             // Ren distans: "5 ifrån = 5 poäng", samma skala varje runda, cappad på 100.
             var roundScore = reached is { } value
@@ -222,16 +238,31 @@ public static partial class Decider
             events.Add(new RoundScored(state.GameId, command.RoundIndex, player.PlayerId, reached, roundScore, totalScore));
         }
 
-        return new Ok<TankEvent[]>([.. events]);
+        return new Ok<ScoreRoundEvent[]>([.. events]);
     }
 
-    private static partial Result<TankEvent[]> DecideAskNextPuzzle(TankState state, AskNextPuzzle command, TankContext context) =>
-        new Ok<TankEvent[]>([
+    private static partial AskNextPuzzleDecision DecideAskNextPuzzle(TankState state, AskNextPuzzle command, TankContext context)
+    {
+        // The progression gate is the decider's own (ADR 023): the next puzzle follows a scored
+        // round, and only while one is left. The shell's gear asks the same two questions first.
+        if (!state.CurrentRoundScored)
+            return new RoundNotScored();
+
+        if (!state.HasNextPuzzle)
+            return new NoNextPuzzle();
+
+        return new Ok<AskNextPuzzleEvent[]>([
             new NextPuzzleStarted(state.GameId, state.CurrentRoundIndex + 1, context.Now())
         ]);
+    }
 
-    private static partial Result<TankEvent[]> DecideEndGame(TankState state, EndGame command, TankContext context)
+    private static partial EndGameDecision DecideEndGame(TankState state, EndGame command, TankContext context)
     {
+        // A game ends when no round is left to play: the current one is scored and none follows
+        // it. Until then End is refused, so a scoreboard never misses a round.
+        if (!state.CurrentRoundScored || state.HasNextPuzzle)
+            return new RoundsRemain();
+
         var scoreboard = state.Players
             .Select(p => new ScoreboardEntry(p.PlayerId, p.Name, state.TotalScore(p.PlayerId)))
             .ToList();
@@ -243,7 +274,7 @@ public static partial class Decider
             .Select(e => e.PlayerId)
             .ToList();
 
-        return new Ok<TankEvent[]>([
+        return new Ok<EndGameEvent[]>([
             new GameEnded(state.GameId, scoreboard, winnerIds, context.Now())
         ]);
     }

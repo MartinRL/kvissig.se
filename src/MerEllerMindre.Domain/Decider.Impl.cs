@@ -5,10 +5,23 @@ namespace MerEllerMindre.Domain;
 /// - Evolve: (State, Event) -> State
 /// - Decide: (State, Command, GameContext) -> Result&lt;Event[]&gt;
 ///
-/// The exhaustive union switches are GENERATED from the emlang spec (Decider.g.cs, ADR 018);
-/// this file holds the case BODIES as partial-method implementations — a new e:/c: in the
-/// spec is a CS8795 compile error until its body is written here. Business failures are
-/// values on the Result failure track, never thrown exceptions (ROP; see ADR 006).
+/// The exhaustive union switches are GENERATED from the emlang spec (Decider.g.cs, ADR 018),
+/// and so is the lifecycle the spec declares (ADR 022): Decide refuses a command outside its
+/// `during:` positions before a body here runs (the empty state answers the model's `absent:`
+/// rejection, every other position the command's `otherwise:`), and Evolve sets the phase an
+/// event `enters:` after the body here has folded the rest. This file holds the case BODIES
+/// as partial-method implementations and nothing of the lifecycle: no guard on the empty
+/// state or on the phase, and no phase assignment. A decide body returns the type of its own
+/// slice (ADR 029): DecideX returns XDecision, a generated union of the rejections the slice
+/// of X lists as x: steps and of Ok with the events that follow X there. Nothing else is a
+/// case of it, so a lifecycle rejection, or a rejection or an event of another slice, does
+/// not compile here; the generated guard widens the answer to the decider's Result.
+/// What a body does guard is its own gates (ADR 023): who sends the command, which question
+/// it names, and whether the question being played is finished. The decider refuses these
+/// itself; it does not rely on the web shell never sending them.
+/// A new e:/c: in the spec is a CS8795 compile error until its body is written here.
+/// Business failures are values on the Result failure track, never thrown exceptions (ROP;
+/// see ADR 006).
 /// </summary>
 public static partial class Decider
 {
@@ -39,7 +52,6 @@ public static partial class Decider
             JoinCode = e.JoinCode,
             QuestionPackId = e.QuestionPackId,
             HostPlayerId = e.HostPlayerId,
-            Phase = GamePhase.Lobby,
             Players = [new Player(e.HostPlayerId, e.HostName, IsHost: true)],
             Questions = e.Questions.Select(q => new QuestionRound { Card = q }).ToList()
         };
@@ -53,7 +65,6 @@ public static partial class Decider
     private static partial GameState EvolveGameStarted(GameState state, GameStarted e) =>
         state with
         {
-            Phase = GamePhase.Started,
             CurrentQuestionIndex = e.FirstQuestionIndex
         };
 
@@ -125,19 +136,24 @@ public static partial class Decider
     private static partial GameState EvolveGameEnded(GameState state, GameEnded e) =>
         state with
         {
-            Phase = GamePhase.Ended,
             FinalScoreboard = e.FinalScoreboard,
             WinnerIds = e.WinnerIds
         };
 
-    private static partial Result<GameEvent[]> DecideOpenLobby(GameState state, OpenLobby command, GameContext context)
+    private static partial OpenLobbyDecision DecideOpenLobby(GameState state, OpenLobby command, GameContext context)
     {
         if (command.RoundCount is < MinRoundCount or > MaxRoundCount)
-            return new Err(new RoundCountOutOfRange());
+            return new RoundCountOutOfRange();
 
         var pack = context.FindPack(command.QuestionPackId);
         if (pack is null)
-            return new Err(new QuestionPackNotFound());
+            return new QuestionPackNotFound();
+
+        // A game needs a question to play. The catalog's parser refuses a pack with no row, but
+        // the decider knows its context and not the catalog: a deck with no card could start,
+        // and every answer then indexed it.
+        if (pack.Questions.Count == 0)
+            return new QuestionPackEmpty();
 
         var gameId = context.NewGuid();
         var hostPlayerId = context.NewGuid();
@@ -145,73 +161,64 @@ public static partial class Decider
 
         var questions = QuestionSelection.PickBalanced(pack.Questions, command.RoundCount, context.NextRandom);
 
-        return new Ok<GameEvent[]>([
+        return new Ok<OpenLobbyEvent[]>([
             new LobbyOpened(gameId, hostPlayerId, command.HostName, joinCode, command.QuestionPackId, questions, context.Now())
         ]);
     }
 
-    private static partial Result<GameEvent[]> DecideJoinGame(GameState state, JoinGame command, GameContext context)
+    private static partial JoinGameDecision DecideJoinGame(GameState state, JoinGame command, GameContext context)
     {
-        if (state.Phase == GamePhase.NotCreated)
-            return new Err(new GameNotFound());
-
-        if (state.Phase != GamePhase.Lobby)
-            return new Err(new GameAlreadyStarted());
-
         if (state.Players.Any(p => p.Name == command.PlayerName))
-            return new Err(new NameAlreadyTaken());
+            return new NameAlreadyTaken();
 
         var playerId = context.NewGuid();
 
-        return new Ok<GameEvent[]>([
+        return new Ok<JoinGameEvent[]>([
             new PlayerJoined(state.GameId, playerId, command.PlayerName, context.Now())
         ]);
     }
 
-    private static partial Result<GameEvent[]> DecideStartGame(GameState state, StartGame command, GameContext context)
+    private static partial StartGameDecision DecideStartGame(GameState state, StartGame command, GameContext context)
     {
-        if (state.Phase == GamePhase.NotCreated)
-            return new Err(new GameNotFound());
-
         if (state.Players.Count < 2)
-            return new Err(new NotEnoughPlayers());
+            return new NotEnoughPlayers();
 
-        return new Ok<GameEvent[]>([
+        return new Ok<StartGameEvent[]>([
             new GameStarted(state.GameId, state.HostPlayerId, FirstQuestionIndex: 0, context.Now())
         ]);
     }
 
-    private static partial Result<GameEvent[]> DecideSubmitDirection(GameState state, SubmitDirection command, GameContext context)
+    private static partial SubmitDirectionDecision DecideSubmitDirection(GameState state, SubmitDirection command, GameContext context)
     {
-        if (state.Phase == GamePhase.NotCreated)
-            return new Err(new GameNotFound());
-
-        if (state.Phase != GamePhase.Started)
-            return new Err(new GameNotStarted());
-
         if (!state.Players.Any(p => p.PlayerId == command.PlayerId))
-            return new Err(new PlayerNotInGame());
+            return new PlayerNotInGame();
 
         if (state.Questions[state.CurrentQuestionIndex].Directions.ContainsKey(command.PlayerId))
-            return new Err(new AlreadySubmittedDirection());
+            return new AlreadySubmittedDirection();
 
-        return new Ok<GameEvent[]>([
+        return new Ok<SubmitDirectionEvent[]>([
             new DirectionSubmitted(state.GameId, command.PlayerId, state.CurrentQuestionIndex, command.Direction, context.Now())
         ]);
     }
 
-    private static partial Result<GameEvent[]> DecideRevealDirection(GameState state, RevealDirection command, GameContext context)
+    private static partial RevealDirectionDecision DecideRevealDirection(GameState state, RevealDirection command, GameContext context)
     {
-        if (!state.AllDirectionsIn(command.QuestionIndex))
-            return new Err(new NotAllDirectionsIn());
+        // The gate of a command that names a question (ADR 023). A question already revealed
+        // answers so wherever the game has moved since; every other question than the one being
+        // played is refused, which covers a later question and any index outside the deck.
+        if (state.InDeck(command.QuestionIndex) && state.DirectionRevealed(command.QuestionIndex))
+            return new DirectionAlreadyRevealed();
 
-        if (state.DirectionRevealed(command.QuestionIndex))
-            return new Err(new DirectionAlreadyRevealed());
+        if (!state.IsCurrent(command.QuestionIndex))
+            return new NotCurrentQuestion();
+
+        if (!state.AllDirectionsIn(command.QuestionIndex))
+            return new NotAllDirectionsIn();
 
         var round = state.Questions[command.QuestionIndex];
         var correctDirection = round.Card.ValueA >= round.Card.ValueB ? Direction.Mer : Direction.Mindre;
 
-        var events = new List<GameEvent>
+        var events = new List<RevealDirectionEvent>
         {
             new QuestionDirectionRevealed(state.GameId, command.QuestionIndex, correctDirection)
         };
@@ -231,30 +238,24 @@ public static partial class Decider
                 bonus));
         }
 
-        return new Ok<GameEvent[]>([.. events]);
+        return new Ok<RevealDirectionEvent[]>([.. events]);
     }
 
-    private static partial Result<GameEvent[]> DecideSubmitDifference(GameState state, SubmitDifference command, GameContext context)
+    private static partial SubmitDifferenceDecision DecideSubmitDifference(GameState state, SubmitDifference command, GameContext context)
     {
-        if (state.Phase == GamePhase.NotCreated)
-            return new Err(new GameNotFound());
-
-        if (state.Phase != GamePhase.Started)
-            return new Err(new GameNotStarted());
-
         if (!state.Players.Any(p => p.PlayerId == command.PlayerId))
-            return new Err(new PlayerNotInGame());
+            return new PlayerNotInGame();
 
         if (!state.DirectionRevealed(state.CurrentQuestionIndex))
-            return new Err(new DirectionNotRevealed());
+            return new DirectionNotRevealed();
 
         if (state.Questions[state.CurrentQuestionIndex].Differences.ContainsKey(command.PlayerId))
-            return new Err(new AlreadySubmittedDifference());
+            return new AlreadySubmittedDifference();
 
         if (command.GuessedDifference < 0)
-            return new Err(new DifferenceOutOfRange());
+            return new DifferenceOutOfRange();
 
-        return new Ok<GameEvent[]>([
+        return new Ok<SubmitDifferenceEvent[]>([
             new DifferenceSubmitted(state.GameId, command.PlayerId, state.CurrentQuestionIndex, command.GuessedDifference, context.Now())
         ]);
     }
@@ -265,25 +266,46 @@ public static partial class Decider
     /// same integer the scoring used.
     /// </summary>
     public static byte NormalizeDifference(decimal value, decimal mx) =>
-        mx <= 0 ? (byte)0
-        : (byte)Math.Min(100m, Math.Round(value / mx * 100, MidpointRounding.AwayFromZero));
+        // Total by construction: the division only runs for 0 < value < mx, so the quotient is
+        // below 1 and cannot overflow. A guess is an unbounded decimal from the form, and
+        // value / mx * 100 overflowed decimal for a huge one.
+        mx <= 0 || value <= 0 ? (byte)0
+        : value >= mx ? (byte)100
+        : (byte)Math.Round(value / mx * 100, MidpointRounding.AwayFromZero);
 
-    private static partial Result<GameEvent[]> DecideScoreDifference(GameState state, ScoreDifference command, GameContext context)
+    /// <summary>
+    /// How far apart two card values are, |a - b|, total: two values of opposite sign whose
+    /// distance does not fit a decimal give decimal.MaxValue. Such a distance is beyond any
+    /// max(a, b), so it normalizes to 100 like every distance at or above it. The plain
+    /// Math.Abs(a - b) threw OverflowException for decimal.MaxValue and -1, once when the
+    /// question was scored and once when a round was picked from the pack.
+    /// </summary>
+    public static decimal Distance(decimal a, decimal b)
     {
-        if (!state.AllDifferencesIn(command.QuestionIndex))
-            return new Err(new NotAllDifferencesIn());
+        var (high, low) = a >= b ? (a, b) : (b, a);
+        return low < 0 && high > decimal.MaxValue + low ? decimal.MaxValue : high - low;
+    }
 
-        if (state.Questions[command.QuestionIndex].Scored)
-            return new Err(new QuestionAlreadyScored());
+    private static partial ScoreDifferenceDecision DecideScoreDifference(GameState state, ScoreDifference command, GameContext context)
+    {
+        // The same gate as RevealDirection: scored answers first, then not-current.
+        if (state.InDeck(command.QuestionIndex) && state.Questions[command.QuestionIndex].Scored)
+            return new QuestionAlreadyScored();
+
+        if (!state.IsCurrent(command.QuestionIndex))
+            return new NotCurrentQuestion();
+
+        if (!state.AllDifferencesIn(command.QuestionIndex))
+            return new NotAllDifferencesIn();
 
         var round = state.Questions[command.QuestionIndex];
         var a = round.Card.ValueA;
         var b = round.Card.ValueB;
         var mx = Math.Max(a, b);
 
-        var correctDifference = NormalizeDifference(Math.Abs(a - b), mx);
+        var correctDifference = NormalizeDifference(Distance(a, b), mx);
 
-        var events = new List<GameEvent>
+        var events = new List<ScoreDifferenceEvent>
         {
             new QuestionDifferenceRevealed(state.GameId, command.QuestionIndex, correctDifference)
         };
@@ -308,16 +330,32 @@ public static partial class Decider
                 totalScore));
         }
 
-        return new Ok<GameEvent[]>([.. events]);
+        return new Ok<ScoreDifferenceEvent[]>([.. events]);
     }
 
-    private static partial Result<GameEvent[]> DecideAskNextQuestion(GameState state, AskNextQuestion command, GameContext context) =>
-        new Ok<GameEvent[]>([
+    private static partial AskNextQuestionDecision DecideAskNextQuestion(GameState state, AskNextQuestion command, GameContext context)
+    {
+        // The progression gate is the decider's own (ADR 023): the next question follows a
+        // scored one, and only while one is left. The shell's gear asks the same two questions
+        // first. Without it the current index left the deck and the next submission threw.
+        if (!state.CurrentQuestionScored)
+            return new QuestionNotScored();
+
+        if (!state.HasNextQuestion)
+            return new NoNextQuestion();
+
+        return new Ok<AskNextQuestionEvent[]>([
             new NextQuestionStarted(state.GameId, state.CurrentQuestionIndex + 1)
         ]);
+    }
 
-    private static partial Result<GameEvent[]> DecideEndGame(GameState state, EndGame command, GameContext context)
+    private static partial EndGameDecision DecideEndGame(GameState state, EndGame command, GameContext context)
     {
+        // A game ends when no question is left to play: the current one is scored and none
+        // follows it. Until then End is refused, so a scoreboard never misses a question.
+        if (!state.CurrentQuestionScored || state.HasNextQuestion)
+            return new QuestionsRemain();
+
         var scoreboard = state.Players
             .Select(p => new ScoreboardEntry(p.PlayerId, p.Name, state.TotalScore(p.PlayerId)))
             .ToList();
@@ -328,7 +366,7 @@ public static partial class Decider
             .Select(e => e.PlayerId)
             .ToList();
 
-        return new Ok<GameEvent[]>([
+        return new Ok<EndGameEvent[]>([
             new GameEnded(state.GameId, scoreboard, winnerIds, context.Now())
         ]);
     }
@@ -491,7 +529,7 @@ public static class QuestionSelection
 
     private static int BandOf(Question q)
     {
-        var norm = Decider.NormalizeDifference(Math.Abs(q.ValueA - q.ValueB), Math.Max(q.ValueA, q.ValueB));
+        var norm = Decider.NormalizeDifference(Decider.Distance(q.ValueA, q.ValueB), Math.Max(q.ValueA, q.ValueB));
         return norm switch
         {
             <= 20 => 0,

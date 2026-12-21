@@ -38,6 +38,10 @@ public static class Fixtures
 
     public static readonly Puzzle Puzzle800 = new([500, 300, 20], 800, SolExact800);
 
+    // Tal the type allows (`int (1..)`) and no generator deals: their product does not fit an int.
+    public static readonly Solution SolOverflow = new([new Step(0, Operator.Mul, 1)], 2); // 65536×65536 = 2^32
+    public static readonly Puzzle PuzzleVast = new([65536, 65536], 131072, new Solution([new Step(0, Operator.Add, 1)], 2));
+
     /// <summary>A fixed clock so the 60s deadline is deterministic in tests.</summary>
     public static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
@@ -102,6 +106,7 @@ public static class Fixtures
         solutions: new Dictionary<Guid, Solution> { [MartinId] = Sol780, [NilsId] = SolExact800 });
     public static readonly PuzzleRound Round800Wild = Round(Puzzle800, startedAt: StartedAt,
         solutions: new Dictionary<Guid, Solution> { [MartinId] = Sol780, [NilsId] = Sol520 });
+    public static readonly PuzzleRound RoundVastFresh = Round(PuzzleVast, startedAt: StartedAt);
     public static readonly PuzzleRound Round800MartinOnly = Round(Puzzle800, startedAt: StartedAtExpired,
         solutions: new Dictionary<Guid, Solution> { [MartinId] = Sol780 });
 
@@ -121,13 +126,14 @@ public static class Fixtures
 
     /// <summary>
     /// Stub context: a fixed clock at Now, and GeneratePuzzles returns the two fixture puzzles so
-    /// the OpenLobby GWT can assert the stamped set. NewGuid is real (minted values asserted only
-    /// by presence).
+    /// the OpenLobby GWT can assert the stamped set. At difficulty svår it deals NO puzzle: the
+    /// one way a scenario of the spec can show a context that deals nothing (PuzzleSetEmpty).
+    /// NewGuid is real (minted values asserted only by presence).
     /// </summary>
     public static readonly TankContext Context = new(
         NewGuid: Guid.NewGuid,
         Now: () => Now,
-        GeneratePuzzles: (_, _) => [Puzzle0, Puzzle1]
+        GeneratePuzzles: (_, difficulty) => difficulty == Difficulty.Svår ? [] : [Puzzle0, Puzzle1]
     );
 
     /// <summary>Build a PuzzleRound inline, mirroring the spec's flow-map fixtures.</summary>

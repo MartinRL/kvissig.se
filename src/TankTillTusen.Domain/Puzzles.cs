@@ -1,45 +1,8 @@
 namespace TankTillTusen.Domain;
 
-/// <summary>The four räknesätt a step may apply.</summary>
-public enum Operator
-{
-    Add,
-    Sub,
-    Mul,
-    Div
-}
-
-/// <summary>
-/// One step of a solution: combine the operand at <see cref="LeftIndex"/> with the operand at
-/// <see cref="RightIndex"/> using <see cref="Op"/>, appending the result as a NEW operand.
-/// Indices point into the operand list as it grows (0..n-1 are the starting tal; each result
-/// takes the next index).
-/// </summary>
-public record Step(
-    int LeftIndex,
-    Operator Op,
-    int RightIndex
-);
-
-/// <summary>
-/// A replayable build: an ordered list of steps plus the operand index the player claims as
-/// the answer. Validated by replay (SolutionValidator).
-/// </summary>
-public record Solution(
-    IReadOnlyList<Step> Steps,
-    int AnswerIndex
-);
-
-/// <summary>
-/// A generated puzzle: six tal, a mål, and the generator's hidden sample solution (proof the
-/// puzzle is solvable, surfaced only at reveal — like BlindBudet's hidden trueWorth). Screen /
-/// Puzzle shows Numbers + Target only.
-/// </summary>
-public record Puzzle(
-    IReadOnlyList<int> Numbers,
-    int Target,
-    Solution SampleSolution
-);
+// Operator, Step, Solution, Puzzle and Difficulty are generated from the spec's `types:`
+// (Types.g.cs, ADR 030). What is written here is what a declaration cannot say: the replay
+// that judges a solution, the solver and the generator.
 
 /// <summary>
 /// Replays a <see cref="Solution"/> against a <see cref="Puzzle"/> — the server-side trust
@@ -82,15 +45,20 @@ public static class SolutionValidator
 
     /// <summary>
     /// Apply an operator to two positive operands, returning the result only if it is a positive
-    /// integer (else null). Div's fall-through branch is Div by construction (enum is closed).
+    /// integer an int holds (else null). A sum or a product is computed in 64 bits: in 32 it
+    /// wrapped, so 65536 × 65536 was the "result" 0 and a build ending there was accepted and
+    /// scored. Div's fall-through branch is Div by construction (enum is closed).
     /// </summary>
     internal static int? Apply(Operator op, int left, int right)
     {
-        if (op == Operator.Add) return left + right;
+        if (op == Operator.Add) return Fits((long)left + right);
         if (op == Operator.Sub) return left > right ? left - right : null;
-        if (op == Operator.Mul) return left * right;
+        if (op == Operator.Mul) return Fits((long)left * right);
         return right != 0 && left % right == 0 ? left / right : null; // Div
     }
+
+    /// <summary>A result is a positive integer, and one an int holds.</summary>
+    private static int? Fits(long result) => result is > 0 and <= int.MaxValue ? (int)result : null;
 }
 
 /// <summary>
@@ -167,18 +135,6 @@ public static class Solver
                 rest.Add(items[k]);
         return rest;
     }
-}
-
-/// <summary>
-/// The catalog's three nivåer. The generation knob is the MINIMUM number of steps the target
-/// requires (the true difficulty dial of a Countdown puzzle): Familj &lt;= 2, Klassisk
-/// unfiltered, Svår &gt;= 4.
-/// </summary>
-public enum Difficulty
-{
-    Familj,
-    Klassisk,
-    Svår
 }
 
 /// <summary>

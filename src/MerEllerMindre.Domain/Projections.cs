@@ -1,109 +1,12 @@
 namespace MerEllerMindre.Domain;
 
 /// <summary>
-/// Read-model views (spec `v:` elements). Each is a pure projection of the folded
-/// GameState — a separate concern from the decision model, so view data is DERIVED,
-/// never stored (consistent with GameState's derive-all members). Per-player ordering
-/// follows GameState.Players order.
-/// </summary>
-public record RosterView(
-    Guid GameId,
-    Guid JoinCode,
-    IReadOnlyList<Player> Players
-);
-
-public record QuestionCardView(
-    Guid GameId,
-    int QuestionIndex,
-    int TotalQuestions,
-    string QuestionText,
-    string ItemA,
-    string ItemB
-);
-
-public record GuessProgressView(
-    Guid GameId,
-    int QuestionIndex,
-    IReadOnlyList<Guid> SubmittedPlayerIds,
-    IReadOnlyList<Guid> PendingPlayerIds
-);
-
-/// <summary>
-/// The mellansteg between the two stages: direction revealed + the -10 bonus dealt.
-/// Per-player directionCorrect, bonus, and the running total SO FAR (includes the just-
-/// awarded bonus, for drama).
-/// </summary>
-public record PlayerDirectionResult(
-    Guid PlayerId,
-    Direction GuessedDirection,
-    bool DirectionCorrect,
-    int BonusPoints,
-    int TotalSoFar
-);
-
-public record DirectionRevealView(
-    Guid GameId,
-    int QuestionIndex,
-    Direction CorrectDirection,
-    IReadOnlyList<PlayerDirectionResult> PlayerDirections
-);
-
-public record RoundScoresView(
-    Guid GameId,
-    int QuestionIndex,
-    Direction CorrectDirection,
-    byte CorrectDifference,
-    IReadOnlyList<PlayerScore> PlayerScores
-);
-
-public record ScoreboardView(
-    Guid GameId,
-    IReadOnlyList<ScoreboardEntry> FinalScoreboard,
-    IReadOnlyList<Guid> WinnerIds
-);
-
-/// <summary>
-/// One row of the Outstanding-directions todo list (stage-1 gear): which players still owe
-/// a direction on a given question and whether the question is complete.
-/// </summary>
-public record OutstandingDirection(
-    int QuestionIndex,
-    IReadOnlyList<Guid> PendingPlayerIds,
-    bool AllDirectionsIn
-);
-
-public record OutstandingDirectionsView(
-    Guid GameId,
-    IReadOnlyList<OutstandingDirection> Questions
-);
-
-/// <summary>
-/// One row of the Outstanding-differences todo list (stage-2 gear): which players still owe
-/// a difference on a given question, whether it is complete, and whether stage 1 closed.
-/// </summary>
-public record OutstandingDifference(
-    int QuestionIndex,
-    IReadOnlyList<Guid> PendingPlayerIds,
-    bool AllDifferencesIn,
-    bool DirectionRevealed
-);
-
-public record OutstandingDifferencesView(
-    Guid GameId,
-    IReadOnlyList<OutstandingDifference> Questions
-);
-
-public record GameProgressView(
-    Guid GameId,
-    int QuestionIndex,
-    int TotalQuestions,
-    int ScoredQuestionCount,
-    bool HasNextQuestion
-);
-
-/// <summary>
-/// Pure projections (GameState -> View). The Web shell folds the event stream via
-/// Decider.Fold, then projects the view it needs to render.
+/// Pure projections (GameState -> View): one per `v:` element of the spec. The Web shell folds
+/// the event stream via Decider.Fold, then projects the view it needs to render. View data is
+/// DERIVED, never stored; per-player ordering follows GameState.Players order. The view records
+/// and their rows are generated from the spec (Views.g.cs from the `v:` elements, Types.g.cs
+/// from `types:`: ADR 030); what is written here is how each is read off the state.
+/// (Pack catalog is not a projection of the state: it is read off the CSV catalog, QuestionPack.Row.)
 /// </summary>
 public static class Projections
 {
