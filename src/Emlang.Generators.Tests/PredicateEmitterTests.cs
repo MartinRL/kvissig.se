@@ -194,11 +194,11 @@ public class PredicateEmitterTests
 
     private static string Document(string predicate) => Doc.Replace("PREDICATE", predicate);
 
-    private static Predicate Checked(string predicate)
+    private static Predicate Checked(string predicate, params string[] reported)
     {
         var text = Document(predicate);
-        Linter.Lint(EmAst.Parse(text)).Where(issue => issue.Rule.StartsWith("em-invariant"))
-            .Should().BeEmpty("`{0}` is a predicate of the dialect, and types on the document", predicate);
+        Linter.Lint(EmAst.Parse(text)).Where(issue => issue.Rule.StartsWith("em-invariant")).Select(issue => issue.Rule)
+            .Should().Equal(reported, "`{0}` is a predicate of the dialect, and types on the document", predicate);
         var holds = EmParser.Parse(text).Model("Doc")!.Invariants.Single().Holds.Single();
         holds.Predicate.Should().NotBeNull("`{0}` parses", predicate);
         return holds.Predicate!;
@@ -215,12 +215,15 @@ public class PredicateEmitterTests
     }
 
     /// <summary>`(a implies b) and (not a implies c)` holds of every state and is exercised by
-    /// none: the two halves want opposite states. The run then fails as "never exercised", and
-    /// the predicate is written as two members of a `holds:` list, each with its own count.</summary>
+    /// none: the two halves want opposite states. The predicate is written as two members of a
+    /// `holds:` list, each with its own count. The linter says so before anything runs
+    /// (`em-invariant-never-exercised`, a warning, Emlang 0.9.4: the one finding this document
+    /// has), and the emitted text says the same in C#: a condition no state meets. A run that
+    /// got that far would still fail as "never exercised" (C5).</summary>
     [Fact]
     public void A_conjunction_of_two_opposite_implications_is_exercised_by_no_state()
     {
-        var tree = Checked("(version > 0 implies note == \"x\") and (not (version > 0) implies note == \"y\")");
+        var tree = Checked("(version > 0 implies note == \"x\") and (not (version > 0) implies note == \"y\")", "em-invariant-never-exercised");
 
         PredicateEmitter.Holds(tree).Should().Be("(!(s.Version > 0) || s.Note == \"x\") && (!(!(s.Version > 0)) || s.Note == \"y\")");
         PredicateEmitter.Exercised(tree).Should().Be("s.Version > 0 && !(s.Version > 0)");

@@ -168,9 +168,9 @@ public class LifecycleEmitterTests
 
         text.Should().Contain("public record AuctionAlreadyExists;");
         text.Should().Contain("public record AuctionNotFound;");
-        Count(text, "public record AuctionNotStarted;").Should().Be(1, "named twice and listed as an x: step");
+        Count(text, "public record AuctionNotStarted;").Should().Be(1, "named by two commands");
         text.Should().Contain(
-            "public union AuctionError(AuctionPackNotFound, NotEnoughPlayers, AuctionNotStarted, AuctionAlreadyExists, AuctionAlreadyStarted, AuctionOver, AuctionNotFound);");
+            "public union AuctionError(AuctionPackNotFound, NotEnoughPlayers, AuctionAlreadyExists, AuctionAlreadyStarted, AuctionNotStarted, AuctionOver, AuctionNotFound);");
     }
 
     // --- No lifecycle -------------------------------------------------------------------
@@ -203,7 +203,30 @@ public class LifecycleEmitterTests
         var broken = Fixture.Edit(LifecycleSpec.Auction, written, instead);
 
         Emitted(broken).Should().NotContain("#error");
-        SpecReading.Of(broken).Findings.Should().Contain(f => f.IsError && f.Message.StartsWith("em-lifecycle-"));
+        LifecycleErrors(broken).Except(LifecycleErrors(LifecycleSpec.Auction))
+            .Should().NotBeEmpty("the mutation brings a finding the fixture does not have of its own");
+    }
+
+    /// <summary>The errors of the linter's lifecycle rules, as text. The fixture has one of its
+    /// own (Peek is taken in absent and declares no phase to start in), so a mutation is held
+    /// to bringing another.</summary>
+    private static IReadOnlyList<string> LifecycleErrors(string yaml) =>
+        [.. SpecReading.Of(yaml).Findings.Where(f => f.IsError && f.Message.StartsWith("em-lifecycle-")).Select(f => f.Message)];
+
+    /// <summary>The library answers a cell in three ways (EmAnswer, Emlang 0.9.4): taken,
+    /// refused, or undeclared. Until then "undeclared" arrived as the null that meant "taken",
+    /// and the guard would have called the body there. Now the arm throws, and never runs: the
+    /// linter refuses the document, and SpecReading does where the linter is told not to.</summary>
+    [Fact]
+    public void A_position_the_document_leaves_undeclared_is_an_arm_that_throws_and_never_the_body()
+    {
+        var broken = Fixture.Edit(LifecycleSpec.Auction, "{ lobby: AuctionNotStarted, ended: AuctionOver }", "{ lobby: AuctionNotStarted }");
+
+        Emitted(broken).Should().Contain(Lines(
+            "            AuctionPhase.Started => Widen(DecideEndAuction(state, command, context)),",
+            "            AuctionPhase.Ended => throw new InvalidOperationException(\"the spec declares no answer to EndAuction in this position\"),"));
+        GuardedModel.Of(EmParser.Parse(broken))!.Undeclared("EndAuction").Should().Equal("ended");
+        GuardedModel.Of(EmParser.Parse(LifecycleSpec.Auction))!.Undeclared("EndAuction").Should().BeEmpty();
     }
 
     // --- The three games ----------------------------------------------------------------
@@ -217,7 +240,7 @@ public class LifecycleEmitterTests
     {
         var lifecycle = Guarded(target).Lifecycle;
         return Commands(target).Select(command =>
-            $"{command}: " + string.Join(" ", lifecycle.Row(command).Select(cell => $"{cell.Key}={cell.Value ?? "taken"}")));
+            $"{command}: " + string.Join(" ", lifecycle.Row(command).Select(cell => $"{cell.Key}={cell.Value}")));
     }
 
     [Fact]
@@ -307,11 +330,12 @@ public class LifecycleEmitterTests
         var target = Fixture.Game(prefix);
         var lifecycle = Guarded(target).Lifecycle;
         var commands = Commands(target);
-        var ended = commands.Select(command => lifecycle.Answer(command, "ended")).ToList();
+        string? Refused(string command, string position) => (lifecycle.Answer(command, position) as EmAnswer.Refused)?.Rejection;
+        var ended = commands.Select(command => Refused(command, "ended")).ToList();
 
         ended[0].Should().EndWith("AlreadyExists");
         ended.Skip(1).Should().OnlyContain(rejection => rejection!.EndsWith("AlreadyEnded"));
-        commands.SelectMany(command => new[] { lifecycle.Answer(command, "lobby"), lifecycle.Answer(command, "started") })
+        commands.SelectMany(command => new[] { Refused(command, "lobby"), Refused(command, "started") })
             .Should().NotContain(rejection => rejection != null && rejection.EndsWith("AlreadyEnded"));
     }
 

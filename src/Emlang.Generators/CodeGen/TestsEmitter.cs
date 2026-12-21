@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using Emlang.Linting;
@@ -15,17 +16,16 @@ namespace Emlang.CodeGen;
 ///   projection   no when, then v: X          -> Projections.X(Decider.Fold), pin view
 /// After them, one fact per refused cell of the declared lifecycle (ADR 022): the declaration
 /// needs no scenario to be checked against the compiled decider.
-/// A value is materialized by the type its prop declares in `steps` (<see cref="EmType"/>,
-/// never a note); a bare word that is no literal becomes a Fixtures.* reference (a missing
-/// fixture is a CS0117 — the compiler is the oracle).
+/// A value is what the library reads it as (<see cref="EmSpec.Read"/>: the linter's own reading
+/// of a test value against the type its prop declares in `steps`). This emitter reads no value
+/// itself; it writes each reading down as C# (<see cref="Render"/>), so the build and `em lint`
+/// cannot take one scenario two ways (ADR 025). A fixture becomes a Fixtures.* reference (a
+/// missing fixture is a CS0117 — the compiler is the oracle).
 /// Union case checks use CONCRETE `is` patterns only (the union runtime-type trap:
 /// a generic `is T` compiles to isinst and never matches a union value).
 /// </summary>
 public static class TestsEmitter
 {
-    /// <summary>A pin that asserts presence instead of a value (a minted id cannot be equality-pinned).</summary>
-    private const string Minted = "minted";
-
     /// <summary>The spec pair every emitter needs, bundled so it travels as one argument.</summary>
     private sealed record Spec(EmitTarget Target, EmSpec Model);
 
@@ -170,11 +170,11 @@ public static class TestsEmitter
             sb.AppendLine($"        var given = {spec.Target.StateType}.Initial;");
             return;
         }
-        var element = Declaring(spec.Model, state);
+        var given = Read(spec.Model, state, inThen: false);
         sb.AppendLine($"        var given = {spec.Target.StateType}.Initial with");
         sb.AppendLine("        {");
-        sb.AppendLine(string.Join(",\n", state.Props.Select(p =>
-            $"            {CSharp.PascalCase(p.Key)} = {Value(Declared(element, p), p.Value)}")));
+        sb.AppendLine(string.Join(",\n", given.Props.Select(p =>
+            $"            {CSharp.PascalCase(p.Prop.Key)} = {Value(p)}")));
         sb.AppendLine("        };");
     }
 
@@ -210,7 +210,7 @@ public static class TestsEmitter
             sb.AppendLine($"        {local}.Should().HaveCount({group.Count()});");
             var ordinal = 0;
             foreach (var step in group)
-                EmitPin(sb, $"{local}[{ordinal++}]", Declaring(spec.Model, step), step);
+                EmitPin(sb, $"{local}[{ordinal++}]", spec.Model, step);
         }
     }
 
@@ -225,7 +225,7 @@ public static class TestsEmitter
             sb.AppendLine($"            {Construct(spec.Model, step)},");
         sb.AppendLine("        });");
         sb.AppendLine();
-        EmitPin(sb, "state", Declaring(spec.Model, state), state);
+        EmitPin(sb, "state", spec.Model, state);
     }
 
     private static void EmitProjectionGt(StringBuilder sb, Spec spec, EmTest test)
@@ -237,25 +237,25 @@ public static class TestsEmitter
             sb.AppendLine($"            {Construct(spec.Model, step)},");
         sb.AppendLine("        }));");
         sb.AppendLine();
-        EmitPin(sb, "view", Declaring(spec.Model, view), view);
+        EmitPin(sb, "view", spec.Model, view);
     }
 
     /// <summary>
     /// Pin a then-value: anonymous-type subset equivalence (proven in-repo), always with
-    /// strict ordering. `minted` props are excluded from the pin and asserted by presence
-    /// (deterministic clock, real Guid.NewGuid — minted ids cannot be equality-pinned).
+    /// strict ordering. A prop the library reads as the pin of presence (`minted`) is left out
+    /// of the pin and asserted by presence (deterministic clock, real Guid.NewGuid — minted
+    /// ids cannot be equality-pinned).
     /// </summary>
-    private static void EmitPin(StringBuilder sb, string target, EmElement element, EmNode step)
+    private static void EmitPin(StringBuilder sb, string target, EmSpec model, EmNode step)
     {
         var minted = new List<EmField>();
         var members = new List<string>();
-        foreach (var prop in step.Props)
+        foreach (var prop in Read(model, step, inThen: true).Props)
         {
-            var declared = Declared(element, prop);
-            if (IsMinted(prop.Value))
-                minted.Add(declared);
+            if (prop.Reading is EmMintedReading)
+                minted.Add(prop.Field!);
             else
-                members.Add($"            {CSharp.PascalCase(prop.Key)} = {Value(declared, prop.Value)}");
+                members.Add($"            {CSharp.PascalCase(prop.Prop.Key)} = {Value(prop)}");
         }
         if (members.Count > 0)
         {
@@ -270,97 +270,122 @@ public static class TestsEmitter
 
     // --- Value materialization ---------------------------------------------------
 
+    /// <summary>A test element as the library reads it: the typed props of the step that
+    /// declares it, in the order written, and every prop the test gives with what its value
+    /// IS (<see cref="EmSpec.Read"/>).</summary>
+    private sealed record Written(IReadOnlyList<EmField> Declared, IReadOnlyList<EmPropReading> Props);
+
+    /// <summary>Reads a test element. An element no step declares, and a prop its step does
+    /// not declare, are the linter's findings; here each is one failing generated test.</summary>
+    private static Written Read(EmSpec model, EmNode step, bool inThen)
+    {
+        var kind = step.Type.Kind();
+        var declaring = model.Declaring(step)
+            ?? throw new SpecTestException(
+                $"no {kind}: element named {(kind != 'v' || step.Swimlane.Length == 0 ? "" : step.Swimlane + " / ")}{step.Name} (spec line {step.Line})");
+        var props = model.Read(step, inThen);
+        if (props.FirstOrDefault(prop => prop.Field is null) is { } undeclared)
+            throw new SpecTestException(
+                $"prop '{CSharp.PascalCase(undeclared.Prop.Key)}' (spec line {undeclared.Prop.Line}) is not declared on {step.Name}");
+        return new Written(model.FieldsOf(declaring), props);
+    }
+
     /// <summary>Positional construction: declared props in order, missing ones default!
     /// (decider-true — the spec omits what the code under test never reads).</summary>
     private static string Construct(EmSpec model, EmNode step)
     {
-        var element = Declaring(model, step);
-        foreach (var prop in step.Props)
-            Declared(element, prop); // undeclared prop -> diagnostic
-        var args = element.Fields.Select(declared =>
-            step.Props.FirstOrDefault(p => p.Key == declared.Name) is { } given
-                ? Value(declared, given.Value)
+        var written = Read(model, step, inThen: false);
+        var args = written.Declared.Select(declared =>
+            written.Props.FirstOrDefault(p => p.Prop.Key == declared.Name) is { } given
+                ? Value(given)
                 : "default!");
         return $"new {step.Name}({string.Join(", ", args)})";
     }
 
-    private static bool IsMinted(EmValue value) => value is EmScalarValue { Text: Minted, IsQuoted: false };
-
-    private static string Value(EmField declared, EmValue value) => value switch
+    /// <summary>One prop of a test as C#, or the reason there is none: what the library reads
+    /// as no value, `minted` where nothing is pinned (outside a `then` the library reads the
+    /// bare word as the name of a fixture, and this application has no fixture of that name),
+    /// and a reading this application writes no C# for.</summary>
+    private static string Value(EmPropReading prop)
     {
-        _ when IsMinted(value) =>
-            throw new SpecTestException($"'minted' on {CSharp.PascalCase(declared.Name)} is only valid in a then: pin"),
-        EmScalarValue scalar => Scalar(declared.Type, Written(scalar)),
-        EmListValue list => ListLiteral(declared, list),
-        _ => throw new SpecTestException(
-            $"prop '{CSharp.PascalCase(declared.Name)}' has an inline map value — replace it with a fixture reference"),
-    };
+        var name = CSharp.PascalCase(prop.Prop.Key);
+        var type = prop.Field!.Type;
+        return prop.Reading switch
+        {
+            EmFixtureReading { Name: EmValues.Minted } =>
+                throw new SpecTestException($"'minted' on {name} is only valid in a then: pin"),
+            EmNotAValue no =>
+                throw new SpecTestException(
+                    $"prop '{name}' (spec line {prop.Prop.Line}){(type is null ? ": " : $" is `{type}`, and ")}{no.Problem}"),
+            var reading => Render(reading, type)
+                ?? throw new SpecTestException(
+                    $"prop '{name}' holds an inline record or map — replace it with a fixture reference"),
+        };
+    }
 
-    /// <summary>A scalar as the rules below read it: its text, and `null` for a YAML null
-    /// however it was written (`null`, `~` or nothing).</summary>
-    private static string Written(EmScalarValue scalar) => scalar.IsNull ? "null" : scalar.Text;
-
-    /// <summary>The general value-materialization rules (the tests-side sibling of
-    /// <see cref="CSharp.Type"/> — keep this table SMALL, every row is a counted rule).
-    /// A string is always a value. A number or a truth value is written as C# writes it. An
-    /// enum takes a case and nothing else. Everything else, and a bare word where a number is
-    /// declared, names a fixture: whether it exists is the compiler's to say.</summary>
-    public static string Scalar(EmType? type, string raw) => type switch
+    /// <summary>A reading as C#, for the type its prop declares (the tests-side sibling of
+    /// <see cref="CSharp.Type"/> — keep this table SMALL, every row is a counted rule). What
+    /// the value IS was decided by the library; a row here only spells it:
+    ///   on an optional     the value, cast to the nullable type, so that the anonymous pin it
+    ///                      stands in has the type of the member it is compared with
+    ///   none               null
+    ///   a text             a quoted string
+    ///   a number           the number; `m` on a decimal, a cast on a byte
+    ///   true, false        the same
+    ///   a case             Enum.Case
+    ///   a fixture          Fixtures.Name: whether it exists is the compiler's to say
+    ///   a Guid, a day, an instant, written out
+    ///                      the constructor of its type
+    ///   a list             an array of its items
+    /// Null for what this application writes no C# for: an inline record or map (a fixture
+    /// holds those), the pin of presence, and what is no value.</summary>
+    public static string? Render(EmReading reading, EmType? type) => reading switch
     {
-        EmOptionalType optional => $"({CSharp.Type(optional)}){(raw == "null" ? raw : Scalar(optional.Of, raw))}",
-        EmScalarType { Scalar: EmScalar.String } => Quote(raw),
-        EmScalarType scalar when Literal(scalar.Scalar, raw) is { } literal => literal,
-        EmEnumType named => $"{named.Name}.{CSharp.PascalCase(raw)}",
-        _ => $"Fixtures.{CSharp.PascalCase(raw)}",
-    };
-
-    /// <summary>A literal of a numeric or boolean scalar in C#; null when the text is none
-    /// (it then names a fixture).</summary>
-    private static string? Literal(EmScalar scalar, string raw) => scalar switch
-    {
-        EmScalar.Bool => raw is "true" or "false" ? raw : null,
-        EmScalar.Int => IsNumber(raw) ? raw : null,
-        EmScalar.Decimal => IsNumber(raw) ? raw + "m" : null,
-        EmScalar.Byte => IsNumber(raw) ? $"(byte){raw}" : null,
+        _ when type is EmOptionalType optional =>
+            Render(reading, optional.Of) is { } held ? $"({CSharp.Type(optional)}){held}" : null,
+        EmNoneReading => "null",
+        EmTextReading text => Quote(text.Text),
+        EmNumberReading number => Number(Invariant(number.Value), type),
+        EmBoolReading truth => truth.Value ? "true" : "false",
+        EmCaseReading named => $"{named.Enum}.{CSharp.PascalCase(named.Case)}",
+        EmFixtureReading fixture => $"Fixtures.{CSharp.PascalCase(fixture.Name)}",
+        EmGuidReading id => $"new Guid({Quote(id.Value.ToString("D"))})",
+        EmDayReading day => $"new DateOnly({Invariant(day.Year)}, {Invariant(day.Month)}, {Invariant(day.Day)})",
+        EmInstantReading instant => Instant(instant.Value),
+        EmListReading list when type is EmListType { Of: var of } => List(list, of),
         _ => null,
     };
 
-    private static bool IsNumber(string raw) => EmTypeSyntax.TryNumber(raw, out _, out _);
-
-    private static string ListLiteral(EmField declared, EmListValue list)
+    private static string Number(string written, EmType? type) => type switch
     {
-        if (declared.Type is not EmListType { Of: var of })
-            throw new SpecTestException(
-                $"prop '{CSharp.PascalCase(declared.Name)}' is a list but its type is {CSharp.Type(declared.Type)}");
-        var elementType = CSharp.Type(of);
-        var items = list.Items.Select(item => item switch
-        {
-            EmScalarValue scalar => Scalar(of, Written(scalar)),
-            _ => throw new SpecTestException(
-                $"prop '{CSharp.PascalCase(declared.Name)}' nests a list/map inside a list — replace rows with fixture references"),
-        }).ToList();
+        EmScalarType { Scalar: EmScalar.Decimal } => written + "m",
+        EmScalarType { Scalar: EmScalar.Byte } => $"(byte){written}",
+        _ => written,
+    };
+
+    /// <summary>The clock reading to the second, in its own offset, and what is left of a
+    /// second as ticks: exact, and readable where a scenario writes whole seconds.</summary>
+    private static string Instant(DateTimeOffset at)
+    {
+        var parts = new[] { at.Year, at.Month, at.Day, at.Hour, at.Minute, at.Second }.Select(part => Invariant(part));
+        var second = $"new DateTimeOffset({string.Join(", ", parts)}, TimeSpan.FromMinutes({Invariant((decimal)at.Offset.TotalMinutes)}))";
+        var rest = at.Ticks % TimeSpan.TicksPerSecond;
+        return rest == 0 ? second : $"{second}.AddTicks({Invariant(rest)})";
+    }
+
+    private static string? List(EmListReading list, EmType of)
+    {
+        var items = list.Items.Select(item => Render(item, of)).ToList();
+        if (items.Any(item => item is null))
+            return null;
         return items.Count == 0
-            ? $"new {elementType}[] {{ }}"
-            : $"new {elementType}[] {{ {string.Join(", ", items)} }}";
+            ? $"new {CSharp.Type(of)}[] {{ }}"
+            : $"new {CSharp.Type(of)}[] {{ {string.Join(", ", items)} }}";
     }
 
-    // --- Lookups & names ---------------------------------------------------------
+    private static string Invariant(decimal number) => number.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The declared element a test step refers to: a command, an event or a state by
-    /// name (a state's swimlane carries no meaning), a view by lane + name.</summary>
-    private static EmElement Declaring(EmSpec model, EmNode step)
-    {
-        var kind = step.Type.Kind();
-        return model.Elements.FirstOrDefault(e =>
-                e.Kind == kind && e.Name == step.Name && (kind != 'v' || e.Lane == step.Swimlane))
-            ?? throw new SpecTestException(
-                $"no {kind}: element named {(kind != 'v' || step.Swimlane.Length == 0 ? "" : step.Swimlane + " / ")}{step.Name} (spec line {step.Line})");
-    }
-
-    private static EmField Declared(EmElement element, EmProp prop) =>
-        element.Fields.FirstOrDefault(d => d.Name == prop.Key)
-            ?? throw new SpecTestException(
-                $"prop '{CSharp.PascalCase(prop.Key)}' (spec line {prop.Line}) is not declared on {element.Name}");
+    // --- Names -------------------------------------------------------------------
 
     /// <summary>Rule: non-alphanumeric runs collapse to one '_' — the hand-written naming.</summary>
     public static string MethodName(string name)
@@ -383,7 +408,7 @@ public static class TestsEmitter
     }
 
     /// <summary>Rule: lane-stripped view names word-PascalCase into projection methods
-    /// ("Round scores" -> Projections.RoundScores, "Todo / Game progress" -> Projections.GameProgress).</summary>
+    /// ("Round scores" -> Projections.RoundScores, "Todo / Outstanding bids" -> Projections.OutstandingBids).</summary>
     public static string ProjectionMethod(string viewName) =>
         string.Concat(viewName.Split(' ').Select(CSharp.PascalCase));
 

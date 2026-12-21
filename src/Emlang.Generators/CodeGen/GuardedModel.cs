@@ -22,6 +22,11 @@ public sealed record GuardedModel(string PhaseEnum, EmLifecycle Lifecycle)
     /// answers, with the rejection it answers there.</summary>
     public IEnumerable<KeyValuePair<string, string>> Refusals(string command) =>
         Lifecycle.Row(command)
-            .Where(cell => cell.Value is not null)
-            .Select(cell => new KeyValuePair<string, string>(cell.Key, cell.Value!));
+            .Where(cell => cell.Value is EmAnswer.Refused)
+            .Select(cell => new KeyValuePair<string, string>(cell.Key, ((EmAnswer.Refused)cell.Value).Rejection));
+
+    /// <summary>The positions in which the document declares no answer to the command: it is
+    /// neither taken there nor refused. A document that lints has none.</summary>
+    public IReadOnlyList<string> Undeclared(string command) =>
+        [.. Lifecycle.Row(command).Where(cell => cell.Value is EmAnswer.Undeclared).Select(cell => cell.Key)];
 }

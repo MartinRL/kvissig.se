@@ -180,7 +180,7 @@ public class GeneratorTests
 
         var warnings = Run(Blindbudet, configured: false).Diagnostics;
 
-        warnings.Should().HaveCount(8);
+        warnings.Should().HaveCount(7);
         warnings.Should().OnlyContain(d =>
             d.Id == "EM0003" && d.Severity == DiagnosticSeverity.Warning
             && d.GetMessage().StartsWith("em-view-prop-untraced: ")

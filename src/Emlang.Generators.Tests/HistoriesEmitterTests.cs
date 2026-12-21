@@ -90,18 +90,21 @@ public class HistoriesEmitterTests
     [InlineData("Auction", "JoinAuction", false, "")]
     [InlineData("Auction", "PlaceBid", false, "")]
     [InlineData("Auction", "RevealLot", true, "BidPlaced")]
-    [InlineData("Auction", "AskNextLot", true, "LotRevealed")]
-    [InlineData("Auction", "EndAuction", true, "LotRevealed")]
+    [InlineData("Auction", "AskNextLot", false, "")]
+    [InlineData("Auction", "EndAuction", false, "")]
     [InlineData("Game", "SubmitDirection", false, "")]
     [InlineData("Game", "SubmitDifference", false, "")]
     [InlineData("Game", "RevealDirection", true, "DirectionSubmitted")]
     [InlineData("Game", "ScoreDifference", true, "DifferenceSubmitted")]
-    [InlineData("Game", "AskNextQuestion", true, "QuestionDifferenceRevealed")]
-    [InlineData("Game", "EndGame", true, "QuestionDifferenceRevealed")]
+    [InlineData("Game", "AskNextQuestion", false, "")]
+    [InlineData("Game", "EndGame", false, "")]
     [InlineData("Tank", "SubmitSolution", false, "")]
     [InlineData("Tank", "ScoreRound", true, "SolutionSubmitted")]
-    [InlineData("Tank", "AskNextPuzzle", true, "PuzzleRevealed")]
-    [InlineData("Tank", "EndGame", true, "PuzzleRevealed")]
+    [InlineData("Tank", "AskNextPuzzle", false, "")]
+    [InlineData("Tank", "EndGame", false, "")]
+    /// <summary>Next and end are the host's since ADR 031 (the specs had them as processors
+    /// in turn after the reveal): a person's command is in turn whenever it is taken, so the
+    /// gears left are the reveal and the scoring.</summary>
     public void A_processors_command_is_in_turn_after_the_events_its_slice_lists_before_it(
         string prefix, string command, bool processors, string triggers)
     {
@@ -301,6 +304,39 @@ public class HistoriesEmitterTests
         text.Should().Contain("public sealed class Histories");
         text.Should().Contain("public sealed class HistoryRun");
     }
+
+    /// <summary>The seam for a second decider, a recorder or a differential test. The
+    /// generated half of the seam declares one optional hook; the harness asks it once per
+    /// decision, after the decider has answered and before any event is folded (so `State` is
+    /// still the state the decider was asked on), and reports what it says after the decider's
+    /// own answer has been held to the declarations. A seam that does not write the hook is
+    /// unchanged: the three games' seams do not, and their histories are what they were.</summary>
+    [Theory]
+    [MemberData(nameof(Games))]
+    public void The_seam_has_one_optional_hook_that_is_told_every_decision_and_may_differ(string prefix)
+    {
+        var game = Fixture.Game(prefix);
+        var text = Emitted(game);
+        var decision = $"HistoryRun run, {game.StateType} before, {game.CommandUnion} command, {game.ContextType} context, Result<{game.EventUnion}[]> result";
+
+        text.Should().Contain($"    static partial void Decided({decision}, ref string? difference);");
+        text.Should().Contain($"    internal static string? Second({decision})");
+        Count(text, " Decided(").Should().Be(2, "declared once, and called once, by Second");
+        Count(text, "HistorySeam.Second(").Should().Be(1, "the harness asks once per decision");
+
+        var asked = text.IndexOf("                result = Decider.Decide(State, command, _context);", StringComparison.Ordinal);
+        var told = text.IndexOf("            var second = HistorySeam.Second(Run, State, command, _context, result);", StringComparison.Ordinal);
+        var folded = text.IndexOf("                State = Decider.Evolve(State, emitted);", StringComparison.Ordinal);
+        asked.Should().BeGreaterThan(0);
+        told.Should().BeGreaterThan(asked, "the seam is told what the decider answered");
+        folded.Should().BeGreaterThan(0);
+        text.Should().Contain("                return Refusal(facts, position, rejection) ?? Differs(second);");
+        text.Should().Contain("            return Accept(facts, index, position, command, ok.Value, events) ?? Differs(second);");
+        text.Should().Contain("            : new Failure(\"S\", \"the seam's second opinion differs from the decider's\", difference);");
+        text.Should().Contain("            difference = \"Decided threw \" + thrown.GetType().Name + \": \" + thrown.Message;");
+    }
+
+    public static TheoryData<string> Games => new(Fixture.Games.Select(game => game.Prefix));
 
     [Fact]
     public void An_optional_prop_has_no_hook_and_every_other_prop_has_one()

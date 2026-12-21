@@ -68,7 +68,6 @@ public sealed record HistoryModel(
     private static HistoryCommand Command(EmSpec spec, EmLifecycle lifecycle, EmElement command)
     {
         var slice = CommandSlice.Of(spec, command.Name);
-        var row = lifecycle.Row(command.Name).ToDictionary(cell => cell.Key, cell => cell.Value);
         var initiators = spec.InitiatorsOf(command.Name).ToList();
         var processors = initiators.Count > 0 && initiators.All(initiator => initiator.IsAutomation);
         return new HistoryCommand(
@@ -77,7 +76,7 @@ public sealed record HistoryModel(
             processors ? slice.Before : [],
             slice.Events,
             slice.Rejections,
-            [.. lifecycle.Positions.Select(position => row.TryGetValue(position, out var rejection) ? rejection : null)],
+            [.. lifecycle.Row(command.Name).Select(cell => (cell.Value as EmAnswer.Refused)?.Rejection)],
             [.. lifecycle.Positions.Select(position => lifecycle.IsTaken(command.Name, position) && Leaves(lifecycle, slice.Events, position))]);
     }
 

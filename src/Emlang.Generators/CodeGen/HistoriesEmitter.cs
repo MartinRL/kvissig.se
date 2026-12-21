@@ -96,6 +96,7 @@ public static class HistoriesEmitter
         sb.AppendLine("///   A8  the history's events, folded again from the empty state, give the state it ended in");
         sb.AppendLine("///   I   every invariant of the state element holds on the state after every accepted decision,");
         sb.AppendLine("///       in the positions of its `during:` (ADR 028)");
+        sb.AppendLine("///   S   the seam's second opinion, if it has one, does not differ (HistorySeam.Decided)");
         sb.AppendLine("/// and, over the histories of the fixed seed: every taken cell of the matrix was accepted at");
         sb.AppendLine("/// least once (C1), every refused cell was sent at least once (C2), every rejection the spec");
         sb.AppendLine("/// declares was answered at least once (C3), every range law saw a value (C4), and every");

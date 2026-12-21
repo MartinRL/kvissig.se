@@ -175,8 +175,15 @@ public static class DeciderEmitter
         sb.AppendLine();
     }
 
-    private static string Answer(string command, string? rejection) =>
-        rejection is null
-            ? Body(command, "command")
-            : $"new Err(new {rejection}())";
+    /// <summary>One arm of a guard, by what the document declares for the cell: the body where
+    /// the command is taken, the rejection where the lifecycle refuses it. A cell the document
+    /// leaves undeclared has nothing to write: the linter refuses such a document
+    /// (`em-lifecycle-missing`), <see cref="SpecReading"/> refuses it where the configuration
+    /// ignores that rule (EM0004), and the arm says so if it is ever reached.</summary>
+    private static string Answer(string command, EmAnswer answer) => answer switch
+    {
+        EmAnswer.Taken => Body(command, "command"),
+        EmAnswer.Refused refused => $"new Err(new {refused.Rejection}())",
+        _ => $"throw new InvalidOperationException(\"the spec declares no answer to {command} in this position\")",
+    };
 }

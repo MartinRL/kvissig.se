@@ -98,18 +98,35 @@ public class HandWrittenPartsTests
         names.Should().Contain([method, other]);
     }
 
-    /// <summary>Every derived prop the spec declares under `derived:` is a member of the
-    /// hand-written part, by its PascalCase name: that is where its body is.</summary>
+    /// <summary>Every derived prop the spec declares under `derived:` is declared by the
+    /// generator as a partial member of the state (State.g.cs), and its body is here, as the
+    /// implementing part: the members of the hand-written part that are marked `partial` are
+    /// exactly the derived props, by their PascalCase names. The compiler holds each pair (a
+    /// declaration without a body is CS8795, a body without a declaration CS0759:
+    /// TypesEmitterTests); this says where the bodies are, and that no other member claims to
+    /// be declared by the spec.</summary>
     [Theory]
     [MemberData(nameof(Games))]
-    public void Every_derived_prop_of_the_spec_is_a_member_of_the_hand_written_part(string prefix)
+    public void The_partial_members_of_the_hand_written_state_are_exactly_the_derived_props_of_the_spec(string prefix)
     {
         var game = Fixture.Game(prefix);
         var derived = Fixture.Model(game).Models.SelectMany(model => model.Derived).Select(d => CSharp.PascalCase(d.Name)).ToList();
-        var state = Fixture.HandWritten(game)["State.cs"];
+
+        var bodies = CSharpSyntaxTree.ParseText(Fixture.HandWritten(game)["State.cs"], new CSharpParseOptions(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)
+            .GetCompilationUnitRoot(TestContext.Current.CancellationToken)
+            .DescendantNodes()
+            .OfType<MemberDeclarationSyntax>()
+            .Where(member => member is not TypeDeclarationSyntax && member.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword)))
+            .Select(member => member switch
+            {
+                MethodDeclarationSyntax declared => declared.Identifier.Text,
+                PropertyDeclarationSyntax declared => declared.Identifier.Text,
+                _ => member.ToString(),
+            })
+            .ToList();
 
         derived.Should().NotBeEmpty();
-        derived.Should().OnlyContain(name => state.Contains($" {name}(") || state.Contains($" {name} =>"));
+        bodies.Should().BeEquivalentTo(derived);
     }
 
     /// <summary>The reading itself: what counts as stored, and what does not.</summary>

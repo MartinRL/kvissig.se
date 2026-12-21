@@ -45,7 +45,8 @@ internal sealed class HistoryDraws
     }
 
     /// <summary>The seam's generated half: the required context, one optional hook per command
-    /// prop, the draw of every command by the rules above, and what the state holds by name.</summary>
+    /// prop, the optional hook for a second opinion on every decision, the draw of every command
+    /// by the rules above, and what the state holds by name.</summary>
     public void Emit(StringBuilder sb)
     {
         var draws = new StringBuilder();
@@ -68,6 +69,7 @@ internal sealed class HistoryDraws
             foreach (var prop in Hooked(command))
                 sb.AppendLine($"    static partial void {Hook(command, prop)}(HistoryRun run, {_target.StateType} state, ref {CSharp.Type(prop.Type)}? value);");
         sb.AppendLine();
+        EmitSecondOpinion(sb);
         sb.AppendLine($"    internal static {_target.CommandUnion} Draw(int command, HistoryRun run, {_target.StateType} state) => command switch");
         sb.AppendLine("    {");
         for (var i = 0; i < _model.Commands.Count; i++)
@@ -80,6 +82,36 @@ internal sealed class HistoryDraws
         foreach (var helper in _helpers.Values)
             sb.AppendLine(helper);
         sb.AppendLine("}");
+    }
+
+    /// <summary>The seam for a second decider, a recorder or a differential test: one optional
+    /// hook that is told every decision, and may say that it disagrees. The harness asks
+    /// through Second, which also turns a hook that throws into a difference.</summary>
+    private void EmitSecondOpinion(StringBuilder sb)
+    {
+        var decision = $"HistoryRun run, {_target.StateType} before, {_target.CommandUnion} command, {_target.ContextType} context, Result<{_target.EventUnion}[]> result";
+        sb.AppendLine("    /// <summary>A second opinion on a decision (optional). Called after every decision the decider");
+        sb.AppendLine("    /// returned from, with what it was asked (the state before, the command, the context this");
+        sb.AppendLine("    /// history was given by Context) and what it answered. A recorder writes the decision down;");
+        sb.AppendLine("    /// a second decider or a differential test says in <paramref name=\"difference\"/> how its own");
+        sb.AppendLine("    /// answer differs, and the history fails with that text, printed whole with its replay");
+        sb.AppendLine("    /// numbers. A seam that does not write it pays nothing: the call is compiled away.</summary>");
+        sb.AppendLine($"    static partial void Decided({decision}, ref string? difference);");
+        sb.AppendLine();
+        sb.AppendLine($"    internal static string? Second({decision})");
+        sb.AppendLine("    {");
+        sb.AppendLine("        string? difference = null;");
+        sb.AppendLine("        try");
+        sb.AppendLine("        {");
+        sb.AppendLine("            Decided(run, before, command, context, result, ref difference);");
+        sb.AppendLine("        }");
+        sb.AppendLine("        catch (Exception thrown)");
+        sb.AppendLine("        {");
+        sb.AppendLine("            difference = \"Decided threw \" + thrown.GetType().Name + \": \" + thrown.Message;");
+        sb.AppendLine("        }");
+        sb.AppendLine("        return difference;");
+        sb.AppendLine("    }");
+        sb.AppendLine();
     }
 
     /// <summary>The expression that draws one prop of a command when the seam has not set it.</summary>

@@ -56,7 +56,7 @@ public static class HistoryInvariants
             ? $"{invariant.Sentence} ({number.ToString(CultureInfo.InvariantCulture)} of {members.ToString(CultureInfo.InvariantCulture)})"
             : invariant.Sentence;
         var method = Unique(MethodName(invariant.Sentence) + (member?.ToString(CultureInfo.InvariantCulture) ?? ""), methods);
-        var (text, during, derived) = (OneLine(holds.Text), invariant.During ?? [], PredicateWalk.Derived(predicate));
+        var (text, during, derived) = (holds.Text, invariant.During ?? [], PredicateWalk.Derived(predicate));
         try
         {
             return new HistoryInvariant(
@@ -86,7 +86,10 @@ public static class HistoryInvariants
         return name.Length == 0 || char.IsDigit(name[0]) ? "Invariant" + name : name.ToString();
     }
 
-    /// <summary>Two sentences that differ only in punctuation would be one method: the second is numbered.</summary>
+    /// <summary>Two entries that would be one method: the second is numbered. The linter refuses
+    /// two sentences that differ only in punctuation or case (`em-invariant-malformed`); what it
+    /// does not see is a member's number meeting the digits of a sentence: member 1 of "a b"
+    /// and the sentence "a b 1" are both AB1.</summary>
     private static string Unique(string wanted, HashSet<string> taken)
     {
         var name = wanted;
@@ -94,8 +97,4 @@ public static class HistoryInvariants
             name = wanted + "_" + number.ToString(CultureInfo.InvariantCulture);
         return name;
     }
-
-    /// <summary>A predicate folded over several lines of YAML, as one line of a report.</summary>
-    private static string OneLine(string text) =>
-        string.Join(" ", text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
 }

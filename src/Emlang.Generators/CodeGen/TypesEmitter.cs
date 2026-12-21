@@ -23,6 +23,10 @@ namespace Emlang.CodeGen;
 ///   state     nominal, and nothing is required: a prop starts at its written default, or at
 ///             the zero of its type (the empty string, 0, false, none, `[]`, `{}`), and
 ///             `phase` at the sentinel. `Initial` is the empty state.
+///   derived   a derived prop of the state element is DECLARED beside the props, as a partial
+///             member: `totalScore: Guid playerId -> int` is `public partial int
+///             TotalScore(Guid playerId);`, and one without parameters a partial property.
+///             Its body is hand-written in the other part, and a missing one does not compile.
 ///   view      `v: Lot card` is the record LotCardView: the name of its projection method
 ///             (<see cref="TestsEmitter.ProjectionMethod"/>) plus View. A view without props
 ///             holds nothing and gets no record.
@@ -46,7 +50,7 @@ public static class TypesEmitter
     /// <summary>The state record, or nothing for a spec without a state element.</summary>
     public static string? EmitState(EmitTarget target, EmSpec spec) =>
         spec.Elements.FirstOrDefault(e => e.Kind == 's') is { } state
-            ? File(target, [State(target, state, PhaseEnum(spec))])
+            ? File(target, [State(target, state, PhaseEnum(spec), spec.Model(state.Name)?.Derived ?? [])])
             : null;
 
     /// <summary>One record per view that has props, or nothing when no view has any.</summary>
@@ -117,7 +121,21 @@ public static class TypesEmitter
         return sb.ToString();
     }
 
-    private static string State(EmitTarget target, EmElement state, string? phaseEnum)
+    /// <summary>Rule (derived): the declaration of a derived prop, a partial member whose
+    /// body is hand-written. A method when it takes arguments, named as the document names
+    /// them; a get-only property when it takes none (a predicate reads it as one). Null when
+    /// the document gives nothing to declare: a signature that is not in the grammar (the
+    /// linter's finding) or parameters without names (EM0004, <see cref="SpecReading"/>).</summary>
+    public static string? Derived(EmDerived derived) => derived.Signature switch
+    {
+        { Parameters.Count: 0 } property =>
+            $"public partial {CSharp.Type(property.Result)} {CSharp.PascalCase(derived.Name)} {{ get; }}",
+        { Names: { } names } method =>
+            $"public partial {CSharp.Type(method.Result)} {CSharp.PascalCase(derived.Name)}({string.Join(", ", method.Parameters.Select((type, i) => $"{CSharp.Type(type)} {names[i]}"))});",
+        _ => null,
+    };
+
+    private static string State(EmitTarget target, EmElement state, string? phaseEnum, IReadOnlyList<EmDerived> derived)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"public partial record {target.StateType}");
@@ -127,6 +145,16 @@ public static class TypesEmitter
         sb.AppendLine();
         sb.AppendLine("    /// <summary>The empty state: the model in the `absent` position.</summary>");
         sb.AppendLine($"    public static {target.StateType} Initial => new();");
+        var declared = derived.Select(Derived).OfType<string>().ToList();
+        if (declared.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("    // The derived props of the spec (`derived:`): functions of the state a predicate may read.");
+            sb.AppendLine("    // Declared here, each with its body hand-written in the other part of this record: a");
+            sb.AppendLine("    // derived prop without one does not compile.");
+            foreach (var member in declared)
+                sb.AppendLine($"    {member}");
+        }
         sb.AppendLine("}");
         return sb.ToString();
     }

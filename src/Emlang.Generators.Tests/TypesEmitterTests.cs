@@ -28,11 +28,12 @@ public class TypesEmitterTests
             currency: string = "SEK"
           Line:
             sku: string
-            colour: Colour
+            colour: Colour = red
             quantity: int (1..) = 1
             price: decimal (0..) = 9.5
             gift: bool = false
             note: string? = none
+            lining: Colour? = grön
           Mixed:
             weight: int = 3
             name: string
@@ -66,6 +67,9 @@ public class TypesEmitterTests
                   lines: Line[]
                   byColour: map<Colour, int>
                   owner: Money?
+                derived:
+                  isDue: bool
+                  priceOf: string sku, int quantity -> decimal
         """;
 
     private static readonly EmitTarget DocTarget = new("Doc.Domain", "Doc", "doc.em.yaml");
@@ -156,31 +160,15 @@ public class TypesEmitterTests
 
     /// <summary>One default of every literal that C# can write as a constant and the library
     /// reads on a record field: a string, a whole number, a decimal (with its suffix), a truth
-    /// value, none.</summary>
+    /// value, none, and an enum case, which is `Enum.Case` on the enum and on its optional.
+    /// (The library reads an enum case there since Emlang 0.9.4; it threw until then, and the
+    /// fields of this rule were built by hand.)</summary>
     [Fact]
     public void A_constant_default_of_every_kind_is_written_as_csharp_writes_it()
     {
         DocTypes.Should().Contain("public partial record Money(decimal Amount, string Currency = \"SEK\");");
         DocTypes.Should().Contain(
-            "public partial record Line(string Sku, Colour Colour, int Quantity = 1, decimal Price = 9.5m, bool Gift = false, string? Note = null);");
-    }
-
-    /// <summary>An enum case as a default is `Enum.Case`, on the enum and on its optional. The
-    /// fields are built by hand: Emlang 0.9.3 crashes on an enum case as the default
-    /// of a record field (SpecReadingTests pins that), so no document can hold one yet.</summary>
-    [Fact]
-    public void An_enum_case_as_a_default_is_the_member_of_its_enum()
-    {
-        var colour = new EmEnumType("Colour");
-        IReadOnlyList<EmField> fields =
-        [
-            new("value", "int") { Type = new EmScalarType(EmScalar.Int, null) },
-            new("colour", "Colour = red") { Type = colour, Default = new EmEnumLiteral("red") },
-            new("lining", "Colour? = grön") { Type = new EmOptionalType(colour), Default = new EmEnumLiteral("grön") },
-        ];
-
-        TypesEmitter.Record("Chip", fields).Should().Be(Lines(
-            "public partial record Chip(int Value, Colour Colour = Colour.Red, Colour? Lining = Colour.Grön);"));
+            "public partial record Line(string Sku, Colour Colour = Colour.Red, int Quantity = 1, decimal Price = 9.5m, bool Gift = false, string? Note = null, Colour? Lining = Colour.Grön);");
     }
 
     // --- Nominal records --------------------------------------------------------------------
@@ -272,7 +260,44 @@ public class TypesEmitterTests
             "",
             "    /// <summary>The empty state: the model in the `absent` position.</summary>",
             "    public static AuctionState Initial => new();",
+            "",
+            "    // The derived props of the spec (`derived:`): functions of the state a predicate may read.",
+            "    // Declared here, each with its body hand-written in the other part of this record: a",
+            "    // derived prop without one does not compile.",
+            "    public partial int TotalScore(Guid playerId);",
             "}"));
+    }
+
+    /// <summary>Rule (derived): a derived prop is declared in the generated part of the state,
+    /// as a partial member whose body is hand-written. With arguments it is a method, its
+    /// parameters named as the document names them; without, a get-only property, which is how
+    /// a predicate reads it.</summary>
+    [Fact]
+    public void A_derived_prop_is_declared_as_a_partial_member_of_the_state()
+    {
+        TypesEmitter.EmitState(DocTarget, EmParser.Parse(Doc)).Should().EndWith(Lines(
+            "    public static DocState Initial => new();",
+            "",
+            "    // The derived props of the spec (`derived:`): functions of the state a predicate may read.",
+            "    // Declared here, each with its body hand-written in the other part of this record: a",
+            "    // derived prop without one does not compile.",
+            "    public partial bool IsDue { get; }",
+            "    public partial decimal PriceOf(string sku, int quantity);",
+            "}"));
+        State(Fixture.TankTillTusen).Should().Contain(Lines(
+            "    public partial int TotalScore(Guid playerId);",
+            "    public partial bool SolutionReplays(int i, Guid playerId);",
+            "}"));
+    }
+
+    /// <summary>Nothing to declare: a signature that is not in the grammar is the linter's
+    /// finding, and parameters without names are refused by SpecReading (EM0004).</summary>
+    [Fact]
+    public void A_derived_prop_without_a_signature_or_without_parameter_names_is_not_declared()
+    {
+        TypesEmitter.Derived(new EmDerived("broken", null, 1, 1)).Should().BeNull();
+        TypesEmitter.Derived(new EmDerived("total", new EmSignature([new EmScalarType(EmScalar.Guid)], new EmScalarType(EmScalar.Int)), 1, 1))
+            .Should().BeNull();
     }
 
     /// <summary>The three defaults the documents did not carry before they were typed (ADR
@@ -292,7 +317,7 @@ public class TypesEmitterTests
     [Fact]
     public void A_state_prop_without_a_default_starts_at_the_zero_of_its_type()
     {
-        TypesEmitter.EmitState(DocTarget, EmParser.Parse(Doc)).Should().EndWith(Lines(
+        TypesEmitter.EmitState(DocTarget, EmParser.Parse(Doc)).Should().Contain(Lines(
             "public partial record DocState",
             "{",
             "    public Guid DocId { get; init; }",
@@ -311,7 +336,7 @@ public class TypesEmitterTests
             "",
             "    /// <summary>The empty state: the model in the `absent` position.</summary>",
             "    public static DocState Initial => new();",
-            "}"));
+            ""));
     }
 
     [Fact]
@@ -353,13 +378,13 @@ public class TypesEmitterTests
     [Theory]
     [InlineData("Auction",
         "Player, Lot, ScoreboardEntry, PackRow, PlayerProfit, OutstandingBid, LotRound",
-        "AuctionProgressView, BidProgressView, LotCardView, OutstandingBidsView, PackCatalogView, RosterView, RoundScoresView, ScoreboardView")]
+        "BidProgressView, LotCardView, OutstandingBidsView, PackCatalogView, RosterView, RoundScoresView, ScoreboardView")]
     [InlineData("Game",
         "Player, ScoreboardEntry, PackRow, Question, PlayerDirectionResult, PlayerScore, OutstandingDirection, OutstandingDifference, QuestionRound",
-        "DirectionRevealView, GameProgressView, GuessProgressView, OutstandingDifferencesView, OutstandingDirectionsView, PackCatalogView, QuestionCardView, RosterView, RoundScoresView, ScoreboardView")]
+        "DirectionRevealView, GuessProgressView, OutstandingDifferencesView, OutstandingDirectionsView, PackCatalogView, QuestionCardView, RosterView, RoundScoresView, ScoreboardView")]
     [InlineData("Tank",
         "Player, ScoreboardEntry, Step, Solution, Puzzle, PlayerResult, OutstandingSolution, PuzzleRound",
-        "GameProgressView, OutstandingSolutionsView, PuzzleView, RosterView, RoundScoresView, ScoreboardView, SolutionProgressView")]
+        "OutstandingSolutionsView, PuzzleView, RosterView, RoundScoresView, ScoreboardView, SolutionProgressView")]
     public void Every_record_of_types_and_every_view_with_props_is_declared_once(string prefix, string records, string views)
     {
         var game = Fixture.Game(prefix);
@@ -387,23 +412,65 @@ public class TypesEmitterTests
 
     public static TheoryData<string> Games => new(Fixture.Games.Select(game => game.Prefix));
 
-    /// <summary>The three files of a game are C# on their own: every name a declaration uses
-    /// is declared by the spec, and no hand-written part is needed for them to compile.</summary>
+    /// <summary>What the Domain projects get from their implicit usings.</summary>
+    private const string Usings = "global using System; global using System.Collections.Generic; global using System.Linq;";
+
+    /// <summary>The body of each derived prop of the document, as a person would write it.</summary>
+    private const string DocBodies =
+        "namespace Doc.Domain; public partial record DocState { public partial bool IsDue => Due is not null; public partial decimal PriceOf(string sku, int quantity) => quantity * Limit; }";
+
+    /// <summary>The three files of a game are C# of their own: every name a declaration uses is
+    /// declared by the spec. What they lack, and all they lack, is the body of each derived
+    /// prop: the generated state declares it, a person writes it, and without the hand-written
+    /// part each is one CS8795 ("must have an implementation part").</summary>
     [Theory]
-    [MemberData(nameof(Games))]
-    public void The_declarations_of_a_game_compile_on_their_own(string prefix)
+    [InlineData("Auction", 1)]
+    [InlineData("Game", 1)]
+    [InlineData("Tank", 2)]
+    public void The_declarations_of_a_game_lack_nothing_but_the_bodies_of_its_derived_props(string prefix, int derived)
     {
         var game = Fixture.Game(prefix);
 
-        Errors(Types(game), State(game), Views(game)).Should().BeEmpty();
+        Errors(Types(game), State(game), Views(game)).Should().HaveCount(derived).And.OnlyContain(error => error.Contains("CS8795"));
+    }
+
+    /// <summary>With the hand-written part of the state as it stands in the Domain project, the
+    /// record is whole. (Tänk Till Tusen's part reads the decider's constants and its
+    /// validator, which are not declarations of the spec: its own project compiles it.)</summary>
+    [Theory]
+    [InlineData("Auction")]
+    [InlineData("Game")]
+    public void The_generated_state_and_its_hand_written_part_are_one_record(string prefix)
+    {
+        var game = Fixture.Game(prefix);
+
+        Errors(Usings, Types(game), State(game), Views(game), Fixture.HandWritten(game)["State.cs"]).Should().BeEmpty();
+    }
+
+    /// <summary>The seam a derived prop now has: a body that is missing (here: written under
+    /// another name) is CS8795 on the generated declaration, and a body of the declared name
+    /// that is not marked `partial` is a second member of that name, CS0111.</summary>
+    [Theory]
+    [InlineData("public partial int TotalScore(", "public int TotalScoreOf(", "CS8795")]
+    [InlineData("public partial int TotalScore(", "public int TotalScore(", "CS0111")]
+    public void A_derived_prop_without_its_hand_written_body_does_not_compile(string written, string instead, string error)
+    {
+        var game = Fixture.Blindbudet;
+        var part = Fixture.Edit(Fixture.HandWritten(game)["State.cs"], written, instead);
+
+        Errors(Usings, Types(game), State(game), Views(game), part).Should().Contain(found => found.Contains(error));
     }
 
     [Fact]
     public void The_declarations_of_the_document_with_every_construct_compile()
     {
         var spec = EmParser.Parse(Doc);
+        string[] generated = [DocTypes, TypesEmitter.EmitState(DocTarget, spec)!, TypesEmitter.EmitViews(DocTarget, spec)!];
 
-        Errors(DocTypes, TypesEmitter.EmitState(DocTarget, spec)!, TypesEmitter.EmitViews(DocTarget, spec)!).Should().BeEmpty();
+        Errors([.. generated, DocBodies]).Should().BeEmpty();
+        Errors(generated).Should().HaveCount(2, "a derived property and a derived method, each without its body")
+            .And.Contain(error => error.Contains("CS9248") && error.Contains("IsDue"))
+            .And.Contain(error => error.Contains("CS8795") && error.Contains("PriceOf"));
     }
 
     /// <summary>What makes the drift impossible: a hand-written declaration of a name the spec
@@ -426,14 +493,16 @@ public class TypesEmitterTests
     }
 
     /// <summary>The other part of the partial is where a derived member is written: it reads
-    /// the generated props, and the two parts are one record.</summary>
+    /// the generated props, and the two parts are one record. A member the spec does not
+    /// declare (HasNextLot) is written there freely; the one it declares (TotalScore) is the
+    /// implementing part of the generated declaration.</summary>
     [Fact]
     public void A_derived_member_is_written_in_the_other_part_of_the_partial()
     {
         var game = Fixture.Blindbudet;
 
         Errors(Types(game), State(game), Views(game),
-            "namespace Blindbudet.Domain; public partial record AuctionState { public bool HasNextLot => CurrentLotIndex + 1 < Lots.Count; }")
+            "namespace Blindbudet.Domain; public partial record AuctionState { public bool HasNextLot => CurrentLotIndex + 1 < Lots.Count; public partial int TotalScore(System.Guid playerId) => 0; }")
             .Should().BeEmpty();
     }
 

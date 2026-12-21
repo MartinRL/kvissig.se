@@ -26,7 +26,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" PrivateAssets="all" />
     <!-- The language: the one reader of an em document, its linter and its model. -->
-    <PackageReference Include="Emlang" Version="0.9.3" GeneratePathProperty="true" PrivateAssets="all" />
+    <PackageReference Include="Emlang" Version="0.9.5" GeneratePathProperty="true" PrivateAssets="all" />
     <!-- Emlang's one dependency, named here so that its path is known below (a path
          property exists for a direct reference only). The version is the one Emlang asks for. -->
     <PackageReference Include="YamlDotNet" Version="16.3.0" GeneratePathProperty="true" PrivateAssets="all" />

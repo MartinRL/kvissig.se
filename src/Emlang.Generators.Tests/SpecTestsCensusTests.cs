@@ -18,9 +18,9 @@ public class SpecTestsCensusTests
     private static int Count(EmitTarget game, EmTestKind kind) => Tests(game).Count(test => test.Kind() == kind);
 
     [Theory]
-    [InlineData("Auction", 55, 40, 5, 10)]
-    [InlineData("Game", 63, 45, 5, 13)]
-    [InlineData("Tank", 59, 44, 5, 10)]
+    [InlineData("Auction", 53, 40, 5, 8)]
+    [InlineData("Game", 61, 45, 5, 11)]
+    [InlineData("Tank", 57, 44, 5, 8)]
     public void A_game_has_this_census_of_scenarios(string prefix, int all, int decisions, int folds, int projections)
     {
         var game = Fixture.Game(prefix);
@@ -33,8 +33,8 @@ public class SpecTestsCensusTests
     }
 
     [Fact]
-    public void The_three_games_hold_177_scenarios() =>
-        Fixture.Games.Sum(game => Tests(game).Count).Should().Be(177);
+    public void The_three_games_hold_171_scenarios() =>
+        Fixture.Games.Sum(game => Tests(game).Count).Should().Be(171);
 
     [Fact]
     public void A_decision_test_has_exactly_one_command() =>

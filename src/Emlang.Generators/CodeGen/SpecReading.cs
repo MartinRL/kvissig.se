@@ -34,11 +34,17 @@ public sealed record SpecFinding(string Id, bool IsError, string Message, int Li
 /// </summary>
 public sealed record SpecReading(EmSpec? Spec, IReadOnlyList<SpecFinding> Findings)
 {
-    public static SpecReading Of(string yaml, IEnumerable<string>? ignoredRules = null)
+    public static SpecReading Of(string yaml, IEnumerable<string>? ignoredRules = null) =>
+        Guarded(() => Read(yaml, ignoredRules));
+
+    /// <summary>A reading, or the one finding that says the library threw while it was made
+    /// (<see cref="Crashed"/>). No document is known to make it throw; the day one does, the
+    /// build says which and nothing else dies.</summary>
+    public static SpecReading Guarded(Func<SpecReading> read)
     {
         try
         {
-            return Read(yaml, ignoredRules);
+            return read();
         }
         catch (Exception crashed)
         {
@@ -97,6 +103,8 @@ public sealed record SpecReading(EmSpec? Spec, IReadOnlyList<SpecFinding> Findin
             .ToList();
         var spec = EmSpec.Of(document);
         findings.AddRange(Conventions(spec));
+        if (!findings.Any(finding => finding.IsError))
+            findings.AddRange(Undeclared(spec));
         return new SpecReading(spec, findings);
     }
 
@@ -112,9 +120,9 @@ public sealed record SpecReading(EmSpec? Spec, IReadOnlyList<SpecFinding> Findin
 
     /// <summary>What the emitters assume and the dialect does not: one decision model per
     /// spec, and a `phase` prop on it. The generated decider tells absent from every other
-    /// position by the phase, so a model without one could only be emitted unguarded. And no
-    /// default on that prop: the empty state is the model in `absent`, and the generated state
-    /// record starts its phase at the sentinel of that position (ADR 030).</summary>
+    /// position by the phase, so a model without one could only be emitted unguarded. And a
+    /// derived prop that takes arguments names them: the generated state record declares the
+    /// member (ADR 030), and a member needs the names of its parameters.</summary>
     private static IEnumerable<SpecFinding> Conventions(EmSpec spec)
     {
         var states = spec.Elements.Where(e => e.Kind == 's').ToList();
@@ -125,6 +133,13 @@ public sealed record SpecReading(EmSpec? Spec, IReadOnlyList<SpecFinding> Findin
                 $"this application generates one decider per spec: s: {second.Name} is a second decision model beside s: {states[0].Name}",
                 second.Line,
                 second.Column);
+        foreach (var derived in spec.Models.SelectMany(model => model.Derived).Where(d => d.Signature is { Parameters.Count: > 0, Names: null }))
+            yield return new SpecFinding(
+                SpecFinding.Convention,
+                true,
+                $"derived prop '{derived.Name}' does not name its parameters (`{derived.Signature}`): the generated state record declares the member, and a member needs them. Write `T1 name1, ..., Tn nameN -> T`",
+                derived.Line,
+                derived.Column);
         if (!spec.Elements.Any(e => e.Kind == 'c'))
             yield break;
         foreach (var state in states.Where(s => s.Fields.All(f => f.Name != "phase")))
@@ -134,12 +149,23 @@ public sealed record SpecReading(EmSpec? Spec, IReadOnlyList<SpecFinding> Findin
                 $"s: {state.Name} has no `phase` prop: the generated decider dispatches on the phase, and this application has no convention for telling absent from present on a model without phases",
                 state.Line,
                 state.Column);
-        foreach (var phase in states.SelectMany(s => s.Fields).Where(f => f.Name == "phase" && f.Default is not null))
-            yield return new SpecFinding(
-                SpecFinding.Convention,
-                true,
-                $"the `phase` prop has the default `{phase.Default}`: the empty state is the model in `absent`, which is no value of the phase enum, and the generated state starts at the sentinel of that position",
-                phase.Line,
-                phase.Column);
+    }
+
+    /// <summary>A command the document answers in no way in some position: neither taken nor
+    /// refused there. The linter says so first (`em-lifecycle-missing`, an error), and this is
+    /// asked only of a document the linter passed: it speaks where the configuration ignores
+    /// that rule, and the generated guard would have an arm with nothing to write in it.</summary>
+    private static IEnumerable<SpecFinding> Undeclared(EmSpec spec)
+    {
+        if (GuardedModel.Of(spec) is not { } guarded)
+            yield break;
+        foreach (var command in spec.Elements.Where(e => e.Kind == 'c'))
+            if (guarded.Undeclared(command.Name) is { Count: > 0 } positions)
+                yield return new SpecFinding(
+                    SpecFinding.Convention,
+                    true,
+                    $"c: {command.Name} is neither taken nor refused in {string.Join(", ", positions)}: the generated decider guards every command in every position, and this application has no convention for a position the lifecycle leaves undeclared",
+                    command.Line,
+                    command.Column);
     }
 }

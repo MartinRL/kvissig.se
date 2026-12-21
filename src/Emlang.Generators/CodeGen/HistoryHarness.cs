@@ -286,17 +286,24 @@ internal static class HistoryHarness
             {
                 return new Failure("A1", "Decide threw " + thrown.GetType().Name, thrown.Message);
             }
+            var second = HistorySeam.Second(Run, State, command, _context, result);
             if (result is Err err)
             {
                 rejection = err.Error.Value?.GetType().Name ?? "(no rejection)";
                 _tally.Refuse(index, position, rejection);
-                return Refusal(facts, position, rejection);
+                return Refusal(facts, position, rejection) ?? Differs(second);
             }
             if (result is not Ok<__Event__[]> ok)
                 return new Failure("A1", "Decide answered neither events nor a rejection", "");
             events = [.. ok.Value.Select(emitted => emitted.Value?.GetType().Name ?? "(no event)")];
-            return Accept(facts, index, position, command, ok.Value, events);
+            return Accept(facts, index, position, command, ok.Value, events) ?? Differs(second);
         }
+
+        /// <summary>S. What the seam's Decided said of the decision, asked before its events were
+        /// folded and reported after the decider's own answer was held to the declarations.</summary>
+        private static Failure? Differs(string? difference) => difference is null
+            ? null
+            : new Failure("S", "the seam's second opinion differs from the decider's", difference);
 
         private static Failure? Refusal(CommandFacts facts, int position, string rejection)
         {

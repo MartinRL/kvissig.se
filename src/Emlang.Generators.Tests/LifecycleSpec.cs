@@ -4,8 +4,8 @@ namespace Emlang.Generators.Tests;
 /// A small auction that writes the four lifecycle keys in every shape they take: a scalar and
 /// a list `during:`, a command taken everywhere (no `otherwise:` needed), an `otherwise:` that
 /// is one name and one that is a mapping from position to name, a single and a list
-/// `enters:`, `absent:` on the state element, and one lifecycle rejection that is also listed
-/// as an `x:` step (allowed, adds nothing).
+/// `enters:`, and `absent:` on the state element. A lifecycle rejection is declared by naming
+/// it and is no `x:` step of a slice (`em-lifecycle-rejection-as-step`, Emlang 0.9.4).
 ///
 /// Every command has one decision test: the dialect puts a command in the decision model its
 /// tests give (rule 1), and a command of no model has no row to guard. The document is a
@@ -57,7 +57,6 @@ internal static class LifecycleSpec
               - c: PlaceBid
                 during: started
                 otherwise: AuctionNotStarted
-              - x: AuctionNotStarted
               - e: Game / BidPlaced
             tests:
               a bid is placed:
