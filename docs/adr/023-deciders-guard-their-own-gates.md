@@ -161,3 +161,49 @@ inte." became "Leken hittades inte." (the catalog already says "Välj lek").
   an empty pack. Neither was in the prediction; both are rows of `predicted.cs`. The fix
   belongs to step 2a of the run: a range on the type (`Question[]` with at least one element,
   a card value above zero), which the generated test then holds every event to.
+
+## Amendment (2026-12-21): the trust for fresh ids is stated in the specs, and the generated test assumes it
+
+"Limits" says the deciders trust their context "for a clock and for distinct ids". For a day
+that sentence had a rival. The generated random histories (ADR 026) handed a decider an id its
+context had handed out before, one time in a hundred, as the proposal's draw rules asked.
+Nobody had decided which of the two held (`examples-to-laws/results/K5-random-histories.md`,
+section 9, item 5), and three things followed: a throw in Tänk Till Tusen (a table keyed by
+player id; fixed), an invariant that could not be declared ("player ids are unique", red in
+3, 4 and 5 of 400 histories, ADR 028), and a hand-written test that pinned what two players
+with one id do.
+
+The owner ruled (`examples-to-laws/DESIGN.md`, "The owner's rulings", 3):
+
+- **An id the context mints is new.** That is the whole contract of an id generator; in
+  production it is `Guid.NewGuid`. A repeated id is outside the contract and is not an input
+  the types allow. The deciders go on trusting their context for it, and guard nothing.
+- **The specs say so.** Each of the three Event Models declares `player ids are unique` on its
+  state element (`all p in players, count(q in players where q.playerId == p.playerId) == 1`).
+  The sentence holds because the context keeps its contract and a join mints its id there. It
+  is the trust written down where a reader of the spec meets it, and a join body that reuses
+  an id breaks it by name.
+- **The generated test assumes it.** The id source of a history is a counter and never hands
+  out an id twice (ADR 026, amendment). This is the one sanctioned change of what the harness
+  sends, and it is made in the generated harness for every model, in no seam. An id that is
+  not new still reaches a decider where the types allow one: in a command, which may carry a
+  stranger's id or a stale one, and the gates of section 1 refuse it by name.
+
+Rejected:
+
+- **A rejection per game for a join whose minted id already exists.** A guard against what
+  does not happen: an `x:` step, a scenario and a label with copy nobody will read, three
+  times over.
+- **Leaving the sentence unsaid.** The trust would have stayed a line of this ADR, and the
+  roster would have had no sentence that a body reusing an id breaks.
+
+In a proof the freshness of ids is a stated hypothesis: a theorem about a decider that mints
+ids assumes "the ids of the context are fresh" and concludes the invariant. The spec now
+states the conclusion and this amendment the hypothesis.
+
+The limit that remains is the one "Limits" already names. A context that breaks its contract
+gives two players one identity, and no decider notices. Nothing in the application can deal
+one: its three contexts mint with `Guid.NewGuid`.
+
+`examples-to-laws/results/K11-fresh-ids.md` has the change, the numbers and the three
+mutations that show the sentence bites.

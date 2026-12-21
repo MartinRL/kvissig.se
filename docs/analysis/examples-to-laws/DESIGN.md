@@ -356,3 +356,5 @@ builder had pinned with a test and left open.
    as an invariant in the three specs. Rejected: a rejection per game for a join whose minted
    id already exists (a guard against what does not happen, with copy nobody will read), and
    leaving the sentence unsaid. In a proof the freshness of ids is a stated hypothesis.
+   Built the same day: the id source of the generated histories is a counter, the sentence is
+   declared in the three specs, and a join that reuses an id breaks it by name in every history.

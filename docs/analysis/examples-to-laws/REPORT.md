@@ -392,6 +392,35 @@ Lines that might survive:
 - "A missing text used to stop the compiler and now stops the start."
 - "None of them throws, so none of them shows up as a crash. They were simply taken."
 
+### 2026-12-21, night: an id the context mints is new
+
+`results/K11-fresh-ids.md`, the owner's third ruling. The deciders trust their context for
+fresh ids, and the specs say so.
+
+- **The generated test had been handing the deciders an input their own decision record said
+  could not happen.** An id minted twice, one time in a hundred. For a day that disagreement
+  cost a throw, a pinned test and one sentence that could not be said. The owner settled it in
+  a line: an id the context mints is new.
+- **The id source is a counter now, and the sentence is declared.** "Player ids are unique"
+  stands in the three specs as the written form of that trust. It is exercised by every state
+  an accepted decision leaves behind.
+- **It earns its line.** A join that reuses an id the roster already holds breaks the
+  sentence by name in 400 of 400 histories in each game. In one variant nothing else in the
+  game's tests notices.
+- **A scenario caught the first planted error by accident.** It gave a state that names no
+  host id, so the mutant emitted the empty id. The second variant is the honest measure.
+- **What the sentence is.** In a proof it would be the hypothesis. Here it is declared as the
+  conclusion, and the test can no longer break the assumption: only a body can.
+
+Checked in the real tree after the merge: 998 tests green in Debug and in Release, both
+linters clean, both gates green, the two probes unchanged.
+
+Lines that might survive:
+
+- "An id the context mints is new: that is the whole contract of an id generator."
+- "The test had been handing the deciders an input their own decision record said could not
+  happen."
+
 ### 2026-12-21, night: the application on the language of the day after
 
 `results/K10-application-on-0.9.4.md` (the end state is 0.9.5), ADR 031. The application moved
@@ -1094,4 +1123,6 @@ Lines that might survive:
 | Predictions stamped before a first run | `results/K5-prediction.md`; `prototypes/lean/PROTOCOL-3.md`, `PROTOCOL-4.md` |
 | The seventh spike: the Lean model one day later | `prototypes/lean/s7-laws-in-lean/RESULTS.md`, `DEFINITION.md` |
 | The eighth spike: the bench, generated | `prototypes/lean/s8-generated-bench/` |
+| What Lean was worth, post by post (Swedish) | `docs/analysis/lean-retro.md` |
+| The language builders' results after the run | `xmlang/rfcs/0001-evidence/X2-language-follow-ups.md`, `X3-selection-for-nobody.md` |
 | Decision records of the run | `docs/adr/022` to `026` (and later) |

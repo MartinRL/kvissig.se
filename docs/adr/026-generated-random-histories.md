@@ -69,8 +69,9 @@ built on a decimal the state holds; a name the state holds, a pool of six, an ed
 uniformly; a record field by field.
 
 The history's sources are its own: one random source seeded from (seed, history number), ids
-from a counter (and 1 time in 100 an id handed out before), a clock that moves between
-decisions. Nothing reads the wall clock, `Guid.NewGuid` or the hash of a string.
+from a counter (each one new; as first built, 1 time in 100 an id handed out before: see the
+amendment on the id source), a clock that moves between decisions. Nothing reads the wall
+clock, `Guid.NewGuid` or the hash of a string.
 
 ### 3. What is asserted
 After every decision:
@@ -204,3 +205,31 @@ now has the hook that section asked for.
   the harness calls in place of `Decider.Decide`) lets a second decider stand in for the
   first: every assertion of this test would then be about the stand-in and no longer about
   the application. A second opinion beside the first keeps the test what it is.
+
+## Amendment (2026-12-21): the id source of a history never repeats
+
+As first built, the id source of a history handed out an id it had handed out before one time
+in a hundred (section 2, from the proposal's draw rules). ADR 023 says the deciders trust
+their context for distinct ids, and the two were never reconciled. The owner ruled
+(`examples-to-laws/DESIGN.md`, "The owner's rulings", 3; ADR 023, amendment): an id the
+context mints is new, and a repeated id is not an input the types allow.
+
+- **The change.** `HistoryRun.NextId` is the next id of a counter and nothing else:
+  `public Guid NextId() => new(++_minted, 0, 0, new byte[8]);`. It draws nothing from the
+  random source any more, so the histories of a seed are other histories than before the
+  change: the counts of a normal run moved, and no assertion did
+  (`examples-to-laws/results/K11-fresh-ids.md` has both).
+- **Where it is made.** In the generated harness, for every model, and in no seam. Section 7
+  stands as written. A seam taught to stop sending what breaks hides a value the types allow.
+  The repeated id was a value the harness added by itself, outside the contract of the thing
+  it stands in for, and it went by a ruling of the owner, with the sentence it had kept from
+  being declared declared in its place.
+- **What stays.** Every other edge. A command still carries an id that is not new: one the
+  state holds, a stranger's, or the stale one the last accepted command carried under that
+  name (rules 3 to 5 of the draws). Those are a person's input, and a gate refuses them.
+- **What it buys.** "Player ids are unique" is declared in the three specs (ADR 028,
+  amendment) and checked after every accepted decision. The hand-written test that pinned
+  what two players with one id do is gone with the input it described.
+- **Pinned.** `HistoriesEmitterTests` compiles the emitted `HistoryRun` and asks it for five
+  thousand ids of a history, with other draws in between: no two alike, and none of them a
+  stranger's or a fixed id.

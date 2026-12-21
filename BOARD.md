@@ -21,12 +21,13 @@ kanban-plugin: board
 
 ## Igång
 
-- [ ] Beslut 2026-12-21, decidern litar på sin omgivning för nya id: den genererade id-källan i historiktestet slutar upprepa sig, och invarianten "spelar-id är unika" deklareras i de tre em-specarna
-- [ ] Lean-retro: en rapport om vad Lean tillförde av värde (docs/analysis/)
 
 
 ## Färdigt
 
+- [x] Beslut 2026-12-21, decidern litar på sin omgivning för nya id: den genererade id-källan i historiktestet är en räknare och upprepar sig inte, och invarianten "spelar-id är unika" är deklarerad i de tre em-specarna. En anslutning som återanvänder ett id bryter meningen vid namn i 400 av 400 historiker per spel; 998 tester gröna
+- [x] Lean-retro 2026-12-21: docs/analysis/lean-retro.md, vad Lean tillförde av värde. Elva bidrag post för post med frågan om Lean krävdes (fyra av elva), vad bara Lean kunde ge, vad det kostade, och en rekommendation
+- [x] Pushat och deployat 2026-12-21: "från exempel till lagar" ligger på main i både kvissig.se och xmlang. Linux-CI kördes först via pull request i båda repona; CI och deploy gröna på main
 - [x] Från exempel till lagar 2026-12-21: appen ligger på språkversion 0.9.5, både generatorn och webbprojektet. Generatorns egen läsning av scenariovärden är borttagen (bibliotekets används), härledda egenskaper deklareras av generatorn så att en saknad kropp inte kompilerar, och historiktestet har en krok för en andra decider. `local-nuget/` håller bara 0.9.5 och de globala verktygen `em` och `xm` är 0.9.5; 995 tester gröna
 - [x] Beslut 2026-12-21, specen följer produkten: värden (och bara värden) skickar "nästa" och "avsluta" (ADR 031). Initiativtagaren i de sex skivorna är värden, de sex händelserna bär `hostPlayerId`, och processorns att-göra-vy är borttagen ur de tre em-specarna. Lintvarningarna i xm-filerna och undantaget i webbskalet är borta. Kvar: sex fästa rader i konformanstestet av ett mindre skäl (en knapp eller två på värdens resultatskärm)
 - [x] Beslut 2026-12-21, rundresultatet är till för alla: ytan `RundresultatSpelare` har ingen `for:`-rad i de tre xm-specarna. Den som har länken men inte är med ritas det härledningen säger i alla 26 ögonblick av ett spel, inget fäst. Språkets särregel för en betraktare utan persona togs bort igen (en regel för alla)

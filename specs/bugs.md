@@ -36,7 +36,7 @@ Loggade buggar i samma anda som `tasks.md`. Mall för nya poster:
 
 - [x] **Rättningen kastade när två spelare hade samma id**: `DecideScoreRound` (Tänk Till Tusen, `Decider.Impl.cs`)
   - Förväntat: `Decide` kastar aldrig.
-  - Faktiskt: rättningen byggde en uppslagstabell per spelar-id (`ToDictionary`) och kastade `ArgumentException` om id-källan hade delat ut samma id två gånger. Fix: lösningen spelas upp per spelare i loopen, utan tabell. Öppen fråga till ägaren: två spelare med samma id är fortfarande en och samma identitet för resten av tillståndet, se `ContextEdgeTests`. Hittad av de genererade slumphistorikerna 2026-12-20, vars id-källa upprepar ett id en gång på hundra.
+  - Faktiskt: rättningen byggde en uppslagstabell per spelar-id (`ToDictionary`) och kastade `ArgumentException` om id-källan hade delat ut samma id två gånger. Fix: lösningen spelas upp per spelare i loopen, utan tabell. Avgjort 2026-12-21: decidern litar på sin omgivning för nya id, och invarianten "spelar-id är unika" är deklarerad i de tre specarna. Hittad av de genererade slumphistorikerna 2026-12-20, vars id-källa då upprepade ett id en gång på hundra.
 
 - [x] **En lösning vars produkt inte ryms i ett heltal godtogs med fel värde**: `SolutionValidator.Apply` (Tänk Till Tusen, `Puzzles.cs`)
   - Förväntat: varje mellanresultat är ett positivt heltal, och det uppnådda värdet är minst 1 (`reachedValue: int (1..)` i specen).

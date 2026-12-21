@@ -221,6 +221,10 @@ written here is now checked on states no scenario shows:
 - **The seam's packs are test data nobody lints.** They hold what the types allow, which is
   more than the catalog holds (a worth of 0, a value below zero, the widest decimal, a pack
   with no round). A new record of reference data gets its edges there.
+- **An id the context mints is new.** The id source of a history is a counter and never hands
+  out an id twice: the deciders trust their context for fresh ids (ADR 023, amendment), and
+  the invariant `player ids are unique` stands on it. An id that is not new still arrives in
+  a COMMAND (one the state holds, a stranger's, a stale one), and a gate refuses it.
 - A new command needs nothing hand-written for the histories unless one of its props cannot be
   drawn well from its type: then one `Draw<Command><Prop>` hook in the seam.
 - **A second decider, a recorder or a differential test** stands in the seam's optional
@@ -321,9 +325,16 @@ the Domain projects).
 | which rejection answers first | not a property of a state | a scenario pins the pair |
 
 - **A red invariant is a finding**: the body is wrong, or the sentence is. Fix it spec first.
-  A sentence that is red only because of what the seam deals and the catalog never holds (two
-  players with one id) is NOT declared and is left as a comment where it would stand, with the
-  evidence: it is the owner's call, not the seam's to hide.
+  A sentence that is red only because of what the test deals and no context ever does is NOT
+  declared while the remedy is the owner's call: it is left as a comment where it would stand,
+  with the evidence, and it is not the seam's to hide. The one case so far was two players
+  with one id. The owner ruled that an id the context mints is new (ADR 023, amendment), the
+  id source of the histories stopped repeating, and `player ids are unique` is declared in
+  the three specs.
+- **An invariant may state what the model assumes of its context.** `player ids are unique`
+  holds by the context's contract (an id it mints is new) and by a join that mints its id
+  there, not by a guard. It is still worth its line: a body that reuses an id breaks it by
+  name.
 - **Replay** as any failing history. The report gives the sentence, the predicate as written,
   the decision that broke it and the whole state after it.
 - **Where to look in a normal run**: the test output lists every invariant with the number

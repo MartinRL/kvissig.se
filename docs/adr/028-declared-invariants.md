@@ -88,7 +88,8 @@ The body is wrong, or the sentence is. It is fixed there, spec first.
   is a product question, is not declared.** It stays in the spec as a comment where it would
   stand, with the evidence. "player ids are unique" is that: it holds exactly when the context
   mints distinct ids, ADR 023 says the deciders trust the context for it, and the id source of
-  the histories repeats 1 time in 100.
+  the histories repeats 1 time in 100. The owner has since ruled, and the sentence is
+  declared: see the amendment.
 - **Nothing is declared that would settle an open product question by the back door**: no
   sentence about a blank name, none about a card value below zero.
 
@@ -104,7 +105,8 @@ profits, the scores), the law is an invariant of the state.
   round of the deck" was red in BlindBudet and Tänk Till Tusen: a game opened on nothing
   started and could never end. Both now refuse at open (`AuctionPackEmpty`, `PuzzleSetEmpty`),
   each with its `x:` step, scenario and label, and the hand-written test that pinned the stuck
-  game pins the refusal. "Player ids are unique" was red in all three and is not declared.
+  game pins the refusal. "Player ids are unique" was red in all three and was not declared
+  then (it is now: see the amendment).
 - **A removed gate now has a name.** The mutations that the histories saw only as a hole in
   coverage, or not at all, are caught by a sentence
   (`examples-to-laws/results/K7-invariants.md` has the table).
@@ -121,3 +123,43 @@ profits, the scores), the law is an invariant of the state.
   the decider too, `solutionReplays` only by its invariant.
 - **Cost**: the predicates are evaluated on every accepted decision (about 7 500 to 9 500
   states a game on the fixed seed, 29 to 35 predicates each). The run reports the time spent.
+
+## Amendment (2026-12-21): "player ids are unique" is declared
+
+Section 5 held one sentence back: "player ids are unique", red only because the id source of
+the histories repeated an id, with the remedy (refuse the join, or trust the context) a
+product question. The owner answered it (`examples-to-laws/DESIGN.md`, "The owner's rulings",
+3; ADR 023, amendment): the context is trusted, an id it mints is new, and the id source of
+the histories no longer repeats (ADR 026, amendment).
+
+The sentence is declared in the three specs, in the roster, after the names:
+
+```yaml
+player ids are unique:
+  holds: all p in players, count(q in players where q.playerId == p.playerId) == 1
+```
+
+- **The count.** 24, 20 and 21 sentences now (36, 30 and 30 predicates) in BlindBudet, Mer
+  eller Mindre and Tänk Till Tusen.
+- **Exercised.** By every state that has a player, which is every state an accepted decision
+  leaves behind: 6 850, 7 323 and 9 032 states on the fixed seed. Green there and on five
+  other seeds of the day.
+- **It bites.** A join body that takes an id the roster already holds, instead of minting
+  one, breaks it in 400 of 400 histories of the fixed seed, in each game, at the first join:
+  the shortest history is "open, join". It was planted twice. With the host's id read off the
+  state, one scenario a game fails too ("player can join lobby": its state names no host, so
+  the joined id is the empty one). With the first player's id no scenario and no hand-written
+  test of the game fails, and the sentence is the only thing that does.
+- **No sibling.** No other sentence was held back for the repeated id. With two players on
+  one id every other declared sentence held (`examples-to-laws/results/K7-invariants.md`,
+  section 13), so there was nothing else to restore.
+
+The rule of section 5 stands as a rule: a sentence that is red only for what the test deals,
+where the remedy is a product question, is held back as a comment with its evidence until the
+owner answers. This was the one such sentence.
+
+What kind of sentence it is. It holds by the contract of the context and by a body that mints
+each id there, not by a guard: the invariant states an assumption of the model. It is worth
+its line all the same. It is what a proof takes as a hypothesis, said where a reader of the
+spec meets it, and it turns a body that breaks the assumption into a failure with a name.
+`examples-to-laws/results/K11-fresh-ids.md` has the numbers.
