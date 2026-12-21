@@ -28,3 +28,12 @@ and **`game-design`** (product / game-rule decisions: how the game plays, not ho
 | [017](017-generated-spec-tests.md) | Spec `tests:` Sections Are Compiled into xUnit Facts at Build Time | architecture | Accepted |
 | [018](018-generated-decider-skeletons.md) | Decider Evolve/Decide Switch Skeletons Are Generated (CS8795 Seam) | architecture | Accepted |
 | [021](021-cloudflare-web-analytics.md) | Cloudflare Web Analytics instead of Plausible Cloud | operations | Accepted |
+| [022](022-declared-lifecycle-generated-guards.md) | The Lifecycle Is Declared in the Spec; Guards and Phase Folding Are Generated | architecture | Accepted |
+| [023](023-deciders-guard-their-own-gates.md) | The Deciders Guard Their Own Gates; the Copy of a Rejection Is a Label | architecture | Accepted |
+| [024](024-confirm-disabled-senders.md) | Three Promises of the Experience Model Are Kept: Confirm, Disabled with Its Reason, Only Who May Send It Can Send It | architecture | Accepted |
+| [025](025-one-reader-typed-specs.md) | One Reader: the Generator Consumes the Emlang Library; the Specs Are Typed; a Spec That Does Not Lint Does Not Build | architecture | Accepted |
+| [026](026-generated-random-histories.md) | A Test of Random Histories Is Generated for Every Model from What the Spec Declares | architecture | Accepted |
+| [027](027-resolver-in-the-application.md) | The Resolver of the xm Package Says Which Commands a Viewer Is Shown and May Send; the Shipped Screens Are Held to It by a Conformance Test | architecture | Accepted |
+| [028](028-declared-invariants.md) | Invariants Are Declared on the State Element; Their Predicates Are Generated and Checked on Every Random History | architecture | Accepted |
+| [029](029-the-slice-is-the-type-of-a-body.md) | The Slice Is the Type of a Decide Body | architecture | Accepted |
+| [030](030-records-and-state-generated-from-types.md) | The Records and the State Are Generated from `types:` and the State Element | architecture | Accepted |

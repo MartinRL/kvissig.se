@@ -2,8 +2,9 @@
 
 This folder holds the **Event-Modeling spec** for one round ("omgång") of
 *Mer eller Mindre*. `mer-eller-mindre.em.yaml` is the single source of truth that the C#
-domain maps to 1:1. It is written in **emlang YAML** (CLI v1.0.0) — not the old
-custom `.em` DSL.
+domain maps to 1:1. It is written in **emlang YAML**, decider dialect (`s:` state element,
+`a:`/`auto:` initiators, declared lifecycle) — not the old custom `.em` DSL. The sister
+specs `blindbudet.em.yaml` and `tank-till-tusen.em.yaml` follow the same conventions.
 
 The board this spec transcribes is `specs/MEM-omgång.png`.
 
@@ -20,47 +21,67 @@ From the repo root:
 ```bash
 em lint specs/mer-eller-mindre.em.yaml       # must print: OK (no issues found)
 em parse specs/mer-eller-mindre.em.yaml      # inspect parsed structure
+em matrix specs/mer-eller-mindre.em.yaml     # every command against every position: taken, or the rejection
 ```
 
-`em` reads `.emlang.yaml` from the repo root. It ignores `slice-missing-event`
-so that standalone read-model (view-only) slices stay lint-clean.
+`em` reads `.emlang.yaml` from the repo root (it ignores `em-view-prop-untraced`), and so does
+the build: the generator runs the same linter with the same ignored rules, and **a spec that
+does not lint does not build** (ADR 025). A lint error is the compiler error `EM0002` on the
+line of the spec.
 
-`fmt`/`diagram` are not ported yet — for those, the Go reference CLI (`emlang`,
-`~/go/bin`) still works:
+`xm` is the CLI of the Experience Model beside each spec (`Xmlang.Cli` 0.9.3,
+`dotnet tool install -g Xmlang.Cli`):
 
 ```bash
-emlang fmt  specs/mer-eller-mindre.em.yaml -w    # format in place
+xm lint specs/mer-eller-mindre.xm.yaml       # 0 errors
+xm resolve specs/mer-eller-mindre.xm.yaml    # per viewer and position: her surface, the commands she is shown and may send
+```
+
+In an xm document a persona's `roles:` is a list (the host holds `[host, Player]`) and
+`role:` is an error (`xm-unknown-key`). `xm resolve` prints what the package's resolver
+(`XmResolver`) answers; the web shell asks the same resolver at run time which commands a
+viewer is shown and may send (ADR 027).
+
+`em fmt <file>` formats (`-w` in place; it keeps the props of an element in the order
+written, which is the order of the generated record's parameters). `diagram` is not ported
+yet: for that the Go reference CLI (`emlang`, `~/go/bin`) still works:
+
+```bash
 emlang diagram specs/mer-eller-mindre.em.yaml -o specs/mer-eller-mindre-event-model.html   # visual review
 ```
 
 ## YAML cheat-sheet
 
-Root is a single `slices:` map. Each slice is either:
+The specs are in the emlang **decider dialect**. Root is `types:` (the enums and records, see
+"Types" below) and `slices:`. Each slice is either:
 
 - **direct form** — a list of step elements (no tests):
 
   ```yaml
   slices:
-    OpenLobby:
-      - t: host / Quiz catalog
-      - c: OpenLobby
-      - e: Game / LobbyOpened
-      - v: Roster
+    Quiz Catalog:
+      - v: Pack catalog
   ```
 
 - **extended form** — `steps:` + `tests:`:
 
   ```yaml
   slices:
-    JoinGame:
+    Join Game:
       steps:
-        - t: Player / Join form
+        - a: Player /Join form
         - c: JoinGame
+          props: { joinCode: Guid, playerName: string }
+          during: lobby
+          otherwise: GameAlreadyStarted
+        - x: NameAlreadyTaken
         - e: Game / PlayerJoined
+          props: { gameId: Guid, playerId: Guid, playerName: string }
       tests:
-        PlayerJoins:
+        player can join lobby:
           given:
-            - e: Game / LobbyOpened
+            - s: Game
+              props: { phase: lobby, players: [hostMartin] }
           when:
             - c: JoinGame
               props: { playerName: Nils }
@@ -71,26 +92,239 @@ Root is a single `slices:` map. Each slice is either:
 
 ### Element type keys (exactly one per element, plus optional `props`)
 
-| Type      | Short | Long         |
-|-----------|-------|--------------|
-| Trigger   | `t:`  | `trigger:`   |
-| Command   | `c:`  | `command:`   |
-| Event     | `e:`  | `event:`     |
-| Exception | `x:`  | `exception:` |
-| View      | `v:`  | `view:`      |
+| Type       | Key     | Notes |
+|------------|---------|-------|
+| Actor      | `a:`    | Initiator: a role + the screen the command is issued from |
+| Automation | `auto:` | Initiator: a gear (`⚙️ System / Reveal lot`) |
+| Command    | `c:`    | |
+| Event      | `e:`    | Carries the stream (`Game / LobbyOpened`) |
+| Rejection  | `x:`    | A business refusal a hand-written body returns |
+| View       | `v:`    | Read model |
+| State      | `s:`    | The decision model (`s: Game`); its `phase` prop is typed by the phase enum of `types:` |
 
-### Tests (given / when / then)
+### Tests
 
-- `given`: events + views only
-- `when`: commands only
-- `then`: events + views + exceptions only
-- All sections optional.
+- **decision test**: `given` exactly one `s:` (no props = the empty state), `when` one
+  command, `then` events or one rejection.
+- **fold test**: `given` events, `then` one `s:` (in `👀 Decision Model`).
+- **projection test**: `given` events, `then` one view.
+
+### Lifecycle keys (ADR 022)
+
+Examples say what can happen; these keys say what must never happen. Each is a sibling of
+`props:`, in `steps` only (never in a test). A model is in one **position**: `absent` (the
+empty state) or one of its phases.
+
+| Key          | On                | Value                          | Meaning |
+|--------------|-------------------|--------------------------------|---------|
+| `during:`    | a command         | a position, or a list          | Where the command is taken. Everywhere else it is refused before its body runs. Required on every command |
+| `otherwise:` | a command         | one rejection name, or a mapping from phase to rejection name | What it answers in a phase where it is not taken. One name answers in all of them. A mapping names each, and its keys are exactly the phases the command is refused in |
+| `enters:`    | an event          | a phase, or a list             | The phase after the event. A list: the body picks. None: the phase stays, and the generated `Evolve` pins it |
+| `absent:`    | the state element | one rejection name             | What a command answers on the empty state when it is not taken there |
+
+The mapping is for a command that can come too early and too late. One name cannot tell the
+two apart: `during: started` with `otherwise: GameNotStarted` answers "not started" on an
+ended game as well.
+
+```yaml
+- c: SubmitDirection
+  during: started
+  otherwise: { lobby: GameNotStarted, ended: GameAlreadyEnded }
+- c: JoinGame
+  during: lobby
+  otherwise: { started: GameAlreadyStarted, ended: GameAlreadyEnded }
+- c: OpenLobby
+  during: absent
+  otherwise: GameAlreadyExists      # one name: it exists, in every phase
+```
+
+`absent` is never a key (the model's `absent:` answers there), and neither is a position the
+command is taken in. A refused phase the mapping leaves out, or a key that is no phase, is a
+finding of the linter, and so an error of the build on that line of the spec (ADR 025).
+
+- The generator emits the guards (absent, then phase, then the body) and the phase
+  assignments. `Decider.Impl.cs` holds no guard on the phase or the empty state, no
+  `Phase = ...`, and never returns a lifecycle rejection. A body that assigned the phase in
+  the fold of an event without `enters:` would be overruled: the generated `Evolve` gives the
+  state the phase it had before.
+- **The slice is the type of a body (ADR 029).** `Decide<Command>` returns
+  `<Command>Decision`, a generated union: the `x:` steps of the command's slice, or `Ok` of
+  the events that follow the command there (`<Command>Event`). Write `return new
+  NotCurrentLot();` and `return new Ok<PlaceBidEvent[]>([new BidPlaced(...)])`. A lifecycle
+  rejection, and a rejection or an event of another slice, is no case of that type: returning
+  one is CS0029. A new `x:` or `e:` step in a slice is a new case from the next build on. A
+  helper shared by two slices returns a bool, never a rejection.
+- A rejection named in `absent:` / `otherwise:` is declared by that. Do not list it as an
+  `x:` step: the `x:` steps of a slice are exactly the rejections its body returns. (xm
+  labels a rejection that is declared by naming like one that is an `x:` step.)
+- A refused position needs no scenario. An existing one must agree with the declaration.
+- A new phase goes in the phase enum of `types:` and nowhere else: the C# enum is generated
+  from it (ADR 030), with `NotCreated` first for the `absent` position.
+
+### Gates and the copy of a rejection (ADR 023)
+
+The deciders guard their own gates. What the web shell checks before it sends a command, the
+body checks again and answers with a rejection of its own, because a test generated from
+this document knows the decider and not the shell.
+
+| Gate | BlindBudet | Mer eller Mindre | Tänk Till Tusen |
+|------|------------|------------------|-----------------|
+| The sender is a player | `PlayerNotInAuction` | `PlayerNotInGame` | `PlayerNotInGame` |
+| A command that names a round names the one being played (this covers an index outside the deck) | `NotCurrentLot` | `NotCurrentQuestion` | `NotCurrentRound` |
+| "Next" follows a finished round | `LotNotResolved` | `QuestionNotScored` | `RoundNotScored` |
+| "Next" needs a round to follow | `NoNextLot` | `NoNextQuestion` | `NoNextPuzzle` |
+| "End" needs every round finished | `LotsRemain` | `QuestionsRemain` | `RoundsRemain` |
+
+- **Order of the gates in a body**: who sends it, then which round it names, then the rest in
+  the order the body already had. For the round: a round of the deck that is already finished
+  answers its existing rejection first (`LotAlreadyResolved`, `DirectionAlreadyRevealed`,
+  `QuestionAlreadyScored`, `RoundAlreadyScored`), so a late command for an earlier round
+  learns that it was late; every other round than the current one answers `NotCurrent...`.
+  The comment above each slice lists its gates in answer order, and one scenario per game pins
+  "finished answers before not-current".
+- **A new gate is spec first**: an `x:` step on the slice, at least one scenario, then the
+  body. An accepted decision emits at least one event; a body never answers `Ok` with none.
+- **A command that names another game** (a `gameId` or `joinCode` that is not this stream's)
+  is the shell's to refuse: the shell routes a command to its stream, and no decider guards
+  on it.
+- **The copy of a rejection is a label**, not C#: `labels: sv:` of the game's xm document has
+  one entry per rejection, keyed by its exact name, string form only
+  (`NotEnoughPlayers: Det behövs minst 2 spelare.`). The endpoints answer a refused command
+  with `Rejections.Copy(xm, rejection)`. A new rejection needs its label before the site
+  starts: `XmCatalog` refuses to load a document with a declared rejection and no label, and
+  `RejectionLabelTests` says so first.
+
+### Random histories (ADR 026)
+
+Every Tests project gets, beside the scenarios, a generated test of random histories of the
+decision model (`Histories.g.cs`). It reads only what this document declares, so what is
+written here is now checked on states no scenario shows:
+
+| Written here | Held to it |
+|--------------|------------|
+| `a:` / `auto:` and the events before an `auto:` | who sends a command and when a processor's command is in turn (the policy, not an assertion) |
+| the `x:` steps of a slice | a body answers ONLY these: they are the cases of its return type (ADR 029), so anything else does not compile. A3 still asserts it, about the generator |
+| the `e:` steps after a command | an accepted decision emits at least one event (A4), and only these (its return type) |
+| `during:` / `otherwise:` / `absent:` | every taken cell is accepted at least once, every refused cell is sent (C1, C2) |
+| every rejection, however declared | it is answered at least once (C3): one nothing can reach is dead text or a missing case |
+| a range on an event, on the state, or on a record one of them holds | a LAW: checked on every emitted event and on the state after every decision (A7), and it must have seen a value (C4) |
+| a range on a command prop | the DOMAIN: values are drawn inside it and at its edges, and the body refuses what it must |
+
+- **Replay a failing history** with the two numbers its report prints:
+  `EM_SEED=<seed> EM_HISTORY=<n> dotnet test src/<Game>.Domain.Tests --filter "FullyQualifiedName~Histories" --logger "console;verbosity=detailed"`.
+  The whole history is printed, the refused decisions too, and the state it ended in.
+- **A red run is a finding.** Fix the body or the spec, spec first: a refusal by name with a
+  scenario, or a range corrected. Do not teach the seam (`HistorySeam.cs`) not to send what
+  breaks: a hook may add values the types cannot know, it may not remove values they allow.
+- **The seam's packs are test data nobody lints.** They hold what the types allow, which is
+  more than the catalog holds (a worth of 0, a value below zero, the widest decimal, a pack
+  with no round). A new record of reference data gets its edges there.
+- A new command needs nothing hand-written for the histories unless one of its props cannot be
+  drawn well from its type: then one `Draw<Command><Prop>` hook in the seam.
+
+### Invariants (ADR 028)
+
+A scenario shows a state that can happen. An invariant says what holds of EVERY state an
+accepted decision leaves behind. It is written on the state element, beside `props:`, and the
+generator turns each one into a C# predicate that the random histories check after every
+accepted decision.
+
+```yaml
+- s: Game
+  absent: AuctionNotFound
+  props:
+    currentLotIndex: int (-1..) = -1
+    lots: LotRound[]
+  derived:
+    totalScore: Guid -> int
+  invariants:
+    every bidder is a player:
+      holds: all l in lots, all (p, _) in l.bids, any q in players, q.playerId == p
+    once an auction has started, the current lot is a lot of the deck:
+      during: [started, ended]
+      holds: 0 <= currentLotIndex < count(lots)
+    a player who bid exactly the worth wins and scores exactly ten:
+      holds:
+        - all l in lots where l.resolved, all (p, b) in l.bids where b == l.lot.trueWorth, p in l.winnerIds
+        - all l in lots where l.resolved, all (p, b) in l.bids where b == l.lot.trueWorth, all (q, v) in l.profits where q == p, v == 10
+```
+
+| Key | On | Value | Meaning |
+|-----|----|-------|---------|
+| `invariants:` | the state element, in `steps` | a mapping from a sentence to an invariant | The sentence is the name: it is the line of a failure report and the C# method. Write it as the business would say it |
+| `holds:` | an invariant | one predicate, or a list | A list is a conjunction whose members are checked, counted and reported one by one: `"sentence" (2 of 3)` |
+| `during:` | an invariant | a phase, or a list (never `absent`) | The positions it speaks of. None: every phase. It is checked on the state AFTER a decision, so the phase is the one the decision led to |
+| `derived:` | the state element | a mapping from a name to `T`, or `T1, ..., Tn -> T` | A function of the state a predicate may read, with a hand-written body: the member of the state record of that name, PascalCase (`totalScore: Guid -> int` is `AuctionState.TotalScore(Guid)`). Declare one only for a predicate that reads it (`em-derived-unused`) |
+
+The predicate language (the dialect's, closed; `em lint` checks it against the types):
+
+```text
+predicate   ::= disjunction [ "implies" predicate ]
+disjunction ::= conjunction { "or" conjunction }
+conjunction ::= unit { "and" unit }
+unit        ::= "not" unit | quantifier | comparison
+quantifier  ::= ( "all" | "any" ) binder "in" term [ "where" predicate ] "," predicate
+binder      ::= name [ "at" name ]        an element of a list or of an optional; "at" binds its position
+              | "(" name "," name ")"     the key and the value of a map entry; "_" ignores one
+comparison  ::= term { relop term }       a <= b < c is a conjunction; no relop: the term is a bool
+              | term [ "not" ] "in" term  an element of a list, a key of a map
+              | term "is" ( "set" | "none" | "empty" )
+relop       ::= "==" | "!=" | "<" | "<=" | ">" | ">="
+term        ::= literal | path | "count" "(" term ")" | "count" "(" name "in" term "where" predicate ")"
+              | "(" predicate ")"
+path        ::= name [ "(" term { "," term } ")" ] { "." name }
+```
+
+- A quantifier's body runs to the end of the predicate, or to the parenthesis it stands in.
+- **An optional is a list of none or one**: `all w in l.trueWorth, w == l.lot.trueWorth`
+  enters it. There is no null, and an optional is never compared with a value.
+- A predicate is a plain YAML scalar: no quotes around it, and it may run over several lines.
+- **What it becomes** (`PredicateEmitter`): `all x in xs where w, p` is
+  `xs.Where(x => w).All(x => p)`; `x at i` goes through `Select((x, i) => (x, i))`; a map
+  entry is `kv.Key` / `kv.Value`; an optional is entered by a pattern
+  (`o is not { } v || p`); `implies` is `!a || b`; `in` is `Contains` / `ContainsKey`.
+
+**An invariant must have been exercised.** A run of the fixed seed fails for an invariant
+that was true only for want of anything to speak about, with the same standing as a broken
+one (C5). A state exercises a predicate when:
+
+| Form | Is exercised by a state in which |
+|------|-----------------------------------|
+| `all x in xs [where w], p` | some `x` of `xs` (after `w`) exercises `p` |
+| `a implies b` | `a` holds and `b` is exercised |
+| `a and b` | both are |
+| anything else (`any`, a comparison, `or`, `not`, `in`, `is`) | it is checked |
+
+So `(a implies b) and (not a implies c)` is exercised by no state. Write the two halves as
+two members of a `holds:` list: each then has its own count, and each is held to having been
+exercised. The same goes for "resolved implies X, and unresolved implies Y".
+
+**What cannot be said, on purpose** (`em-invariant-refused` gives the reason on the line):
+
+| Wanted | Why not | Instead |
+|--------|---------|---------|
+| `lots[currentLotIndex].resolved`, `l.profits[p] == 0` | indexing and lookup throw on the very states an invariant exists to catch | `all l at i in lots where i == currentLotIndex, ...`; `all (q, v) in l.profits where q == p, v == 0` |
+| `sum`, `max`, `+`, `*`, `round` | the body written a second time, with its own rounding | a scenario on the number; or a `derived:` prop, which has one hand-written body |
+| `before`, `after`, "has ever", the command, the events | an invariant reads one state | make the state remember it, or leave it to a scenario. The dialect has no decision laws yet |
+| a string that contains, starts with, is blank | not in the language | nothing |
+| two records compared with `==` | `==` is for scalars and enums | compare their fields |
+| which rejection answers first | not a property of a state | a scenario pins the pair |
+
+- **A red invariant is a finding**: the body is wrong, or the sentence is. Fix it spec first.
+  A sentence that is red only because of what the seam deals and the catalog never holds (two
+  players with one id) is NOT declared and is left as a comment where it would stand, with the
+  evidence: it is the owner's call, not the seam's to hide.
+- **Replay** as any failing history. The report gives the sentence, the predicate as written,
+  the decision that broke it and the whole state after it.
+- **Where to look in a normal run**: the test output lists every invariant with the number
+  of states it was checked on and how many of them exercised it.
 
 ## Swimlane / naming conventions (locked decisions)
 
 Two user roles + System. Events live on the `Game` stream; views are bare.
 
-- **Triggers carry the actor role + originating screen**: a command is issued *from*
+- **Initiators (`a:` actor, `auto:` automation; "trigger" below) carry the role +
+  originating screen**: a command is issued *from*
   a screen, which is itself a read model. Name the trigger after that screen:
   `host / Quiz catalog`, `Player / Question`, `host / Game lobby`. The
   one exception is a plain UI entry point with no backing read model — the
@@ -117,7 +351,8 @@ Two user roles + System. Events live on the `Game` stream; views are bare.
   swimlane label.
 - **Commands are bare**: `OpenLobby`, `SubmitDirection`.
 - **Events carry the stream**: `Game / LobbyOpened`.
-- **Exceptions are bare**: `GameNotFound`.
+- **Rejections are bare**: `NotEnoughPlayers` as an `x:` step; a lifecycle rejection
+  (`GameNotFound`, `GameNotStarted`) only as the value of `absent:` / `otherwise:`.
 - **Screen views are bare data nouns** (`Roster`, `Round scores`); **Todo views carry a
   lane**: `Todo / Outstanding directions`; **the decider's state is the `s:` element**:
   `s: Game` (emlang decider dialect, see below).
@@ -231,68 +466,94 @@ Granularity: **behavior-based slices** (one `JoinGame`, one `SubmitDirection`), 
 per-player. Concrete players (Martin id0, Nils id1, Sven id2) appear as test props /
 per-player test cases, keeping the model generic to N players.
 
-### Prop type vocabulary
+### Types
 
-emlang props are free-form annotations (`em lint` does not validate them), but
-this spec is the single source of truth the C# domain maps to 1:1, so the annotations
-**are** the intended types. Apply this vocabulary consistently:
+A prop in `steps` is **typed**: one annotation of a closed grammar, checked by `em lint` and
+therefore by the build (ADR 025). A prop in a test is a value. Enums and records are declared
+once, in the root `types:` section, the phase enum included. Nothing follows a type: prose
+goes in a YAML comment.
 
-| Prop family                                   | Type                    |
-|-----------------------------------------------|-------------------------|
-| `gameId` `playerId` `hostPlayerId`            | `Guid`                  |
-| `questionPackId` `packId`                     | `string` (filename slug)|
-| `submittedPlayerIds` `pendingPlayerIds` `winnerIds` | `Guid[]`          |
-| `joinCode`                                    | `Guid`                  |
-| `*At` (created/joined/started/submitted/ended)| `DateTimeOffset`        |
-| `direction` `correctDirection` `guessedDirection` | `Direction (mer\|mindre)` |
-| `guessedDifference` (the player's RAW absolute guess in the card's unit, `>= 0`) | `decimal` |
-| `correctDifference` `guessedDifferenceNormalized` (DERIVED 0-100; never on the card) | `byte (0-100)` |
-| `differencePoints` (non-negative gap `\|norm - correct\|`)        | `byte (0-100)` |
-| `bonusPoints` `roundScore` `totalScore`                          | `int` (signed, may be negative) |
-| `valueA` `valueB` (raw card magnitudes, any unit)                | `decimal` |
-| index/count (`questionIndex`, `totalQuestions`, `questionCount`, …) | `int`  |
-| `allDirectionsIn` `allDifferencesIn` `directionRevealed` `hasNextQuestion` `directionCorrect` `isHost` | `bool` |
-| names/text (`hostName`, `playerName`, `questionText`, `itemA/B`, `unit`, `differencePrompt`, `name`) | `string` |
+```text
+prop    ::= type [ "=" literal ] [ "(@param)" ]
+type    ::= simple | simple "?" | simple "[]" | "map<" key "," simple ">"
+simple  ::= scalar [ range ] | Name
+scalar  ::= "bool" | "int" | "byte" | "decimal" | "string" | "Guid" | "DateTimeOffset" | "DateOnly"
+range   ::= "(" [ number ] ".." [ number ] ")"        inclusive; an end may be left open
+key     ::= "Guid" | "string" | "int" | Name          a Name here is an enum
+literal ::= number | "true" | "false" | quoted-string | enum-case | "none" | "[]" | "{}"
 
-Notes:
+types   ::= { Name ":" ( enum | record ) }
+enum    ::= case { "|" case }                         lobby | started | ended
+record  ::= { field ":" prop }                        a YAML mapping, in field order
+```
 
-- **`direction` is a `Direction` enum** with members `mer | mindre`. Annotated
-  `Direction (mer|mindre)` on the `SubmitDirection` command **and** on the events
-  (`DirectionSubmitted`, `QuestionDirectionRevealed.correctDirection`,
-  `DirectionScored.guessedDirection`) — the event types are not weaker than the command.
-- **The difference family is split by raw-vs-normalized (NOT all `int (0-100)`).** In
-  stage 2 the player guesses the **RAW** absolute difference in the card's own unit —
-  `decimal`, `>= 0`, answering the card's `differencePrompt` — carried on
-  `SubmitDifference` / `DifferenceSubmitted` as `guessedDifference`. The client never sees
-  the hidden values, so the **system** normalizes server-side in `ScoreDifference` with
-  `mx = max(valueA, valueB)`: `correctDifference = round(|A-B|/mx*100)` and
-  `guessedDifferenceNormalized = min(100, round(guessedDifference/mx*100))` (CLAMPED at
-  100; same `mx` for both). Both normalized values are `byte (0-100)` and DERIVED — never
-  on the card. `differencePoints = |guessedDifferenceNormalized - correctDifference|` is
-  `byte`; `bonusPoints`, `roundScore`, `totalScore` are signed `int` (carry the −10 bonus,
-  dealt on stage-1 `DirectionScored`). `DifferenceOutOfRange` guards a **negative** raw
-  guess only — there is no upper bound (too-large clamps at 100).
-- **`joinCode` is a `Guid`** — a minted join token, distinct from `gameId`.
-- **Timestamps are `DateTimeOffset`** (unambiguous instant; survives serialization
-  without `DateTime.Kind` loss; matches `GameEvent.OccurredAt` / `GameContext.Now`).
-- Complex element types carry precise field types inline:
-  `QuestionPack { packId: Guid, name: string, questionCount: int }`,
-  `Player { playerId: Guid, name: string, isHost: bool }`,
-  `PlayerScore { playerId: Guid, roundScore: int, totalScore: int }`,
-  `ScoreboardEntry { playerId: Guid, playerName: string, totalScore: int }`.
-- **`State / Game` folds the whole deck as `questions: IReadOnlyList<QuestionRound>`** —
-  the game loads all questions up front and each player's stage-1/stage-2 guess folds into
-  its question. `QuestionRound { card: Question, directions: IReadOnlyDictionary<Guid,
-  Direction>, correctDirection: Direction?, directionScores: IReadOnlyDictionary<Guid,
-  int>, differences: IReadOnlyDictionary<Guid, decimal>, correctDifference: byte?,
-  roundScores: IReadOnlyDictionary<Guid, int>, scored: bool }`. Progress is DERIVED, not
-  stored: `pendingDirectionPlayerIds(i)`/`allDirectionsIn(i)`, `directionRevealed(i)`,
-  `pendingDifferencePlayerIds(i)`/`allDifferencesIn(i)`, `currentQuestionScored`,
-  `hasNextQuestion`, and `totalScore(p) = Σ scored questions roundScores[p]`. Two
-  `Todo /` read-models mirror this, one per gear: `Outstanding directions`
-  (`OutstandingDirection { questionIndex, pendingPlayerIds, allDirectionsIn }`) and
-  `Outstanding differences` (`OutstandingDifference { questionIndex, pendingPlayerIds,
-  allDifferencesIn, directionRevealed }`).
+```yaml
+types:
+  GamePhase: lobby | started | ended
+  Direction: mer | mindre
+  Player: { playerId: Guid, name: string, isHost: bool }
+  QuestionRound:
+    card: Question
+    directions: map<Guid, Direction> = {}
+    correctDifference: byte (0..100)? = none
+    scored: bool = false
+
+slices:
+  Decision Model:
+    steps:
+      - s: Game
+        absent: GameNotFound
+        props:
+          phase: GamePhase
+          currentQuestionIndex: int (-1..) = -1
+          questions: QuestionRound[]
+```
+
+- **Four shapes, one level deep**: `T`, `T?`, `T[]`, `map<K, T>`. A list of lists is written
+  by naming a record.
+- **A range means two things by where it stands.** On a command prop it is the DOMAIN the
+  business expects: a value outside it can arrive, the body refuses it, and a scenario may
+  show exactly that (`roundCount: 3` answers `RoundCountOutOfRange`). On an event, state or
+  view prop, or on a field of a record they hold, it is a LAW: no accepted decision emits or
+  folds a value outside it, and a scenario that pins one is `em-test-value-type`.
+- **Defaults** (`= literal`) stand on a state prop or a record field. A state prop without
+  one takes the zero of its type (`""`, `0`, `false`, `none`, `[]`, `{}`), so only a start
+  that is not zero is written (`= -1`). A record field without one must be given.
+- **A map lives in the folded state only** (`em-type-map-on-wire`): commands, events and
+  views stay flat, with an explicit `playerId`.
+- **YAML**: write a type that holds `[`, `{` or `,`, or ends in `?`, in block style, one prop
+  a line. A flow mapping (`props: { gameId: Guid }`) is for scalars and names.
+- **In a test** a `string` prop takes any text; a number, `true`/`false`, an enum case and
+  `null` are checked against the type; every other bare word names a fixture of the test
+  project's `Fixtures.cs` (`hostPlayerId: martinId`, `lots: [lot0Fresh]`). A prop the element
+  does not declare is `em-test-prop-undeclared`.
+- **What a type becomes in C# is the generator's convention, not the document's**
+  (`src/Emlang.Generators/CodeGen/CSharp.cs`): a scalar is the C# type of the same name
+  whatever its range, `T[]` is `IReadOnlyList<T>`, `map<K, T>` is `IReadOnlyDictionary<K, T>`,
+  a camelCase prop or enum case is the PascalCase member, and the phase enum gets `NotCreated`
+  first, for the `absent` position.
+- **The records and the state are generated** from `types:`, the state element and the views
+  (ADR 030; `Types.g.cs`, `State.g.cs`, `Views.g.cs`, in obj/ and never on disk). An enum is
+  its cases. A record is POSITIONAL, its fields the parameters in the order written, unless
+  a default is `[]` or `{}` or does not come last; then it is NOMINAL (init-only properties,
+  `required` where there is no default). The state is nominal, starts at its defaults (the
+  phase at `NotCreated`) and has `Initial`. `v: Lot card` with props is the record
+  `LotCardView`; a view without props gets none. Change the spec and the C# has changed.
+- **Never hand-write a declaration the spec makes**: it does not compile (CS0101, CS0260,
+  CS0102). What stays hand-written is what a declaration cannot say, in the other part of
+  the `partial`: the derived members of the state (`State.cs` is
+  `partial record GameState { ... }`, the body of every `derived:` prop among them), the
+  projections (`Projections.cs`), the packs and their parsers, the validator and the puzzle
+  generator. That part computes and stores nothing: `HandWrittenPartsTests` fails for an
+  auto-property or a field in it, and for a projection that does not return the generated
+  record of its view.
+- **A default on the `phase` prop is `EM0004`**: the empty state is `absent`, and the
+  generated state starts at the sentinel.
+- **Known defect of the library (Emlang 0.9.3)**: an enum case as the default of a
+  RECORD FIELD (`colour: Colour = red` in `types:`) makes the linter throw; `em lint` dies
+  and the build says `EM0001`. On a state prop the same default works.
+- The vocabulary of each game (which prop has which type, and why) is the comment above its
+  `types:` section.
 
 ## SV ↔ EN glossary
 
@@ -349,7 +610,8 @@ mindre"). Files use the **Swedish Excel dialect** (`;` separator, `,` decimal, s
 1. **Spec first** — edit `mer-eller-mindre.em.yaml`.
 2. **Lint** after every change until `OK (no issues found)`.
 3. **Diagram** and compare against `MEM-omgång.png`.
-4. Then propagate to C# domain (records, Decider, tests) — a separate effort.
+4. Then write what a declaration cannot say: the bodies in `Decider.Impl.cs`, a derived
+   member, a projection. The records, the state and the tests are generated from the spec.
 
 When a board detail is ambiguous, pick the simplest board-faithful option and leave
 a `# ASSUMPTION:` comment in the YAML.

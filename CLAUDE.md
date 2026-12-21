@@ -46,14 +46,30 @@ Decide: (State, Command, GameContext) → Result<Event[]>
 
 ### Domain Structure
 
+What a person writes, and what the build generates from the spec into `obj/` (never on disk
+in `src/`; ADR 016, 018, 030). The same split holds for `Blindbudet.Domain` and
+`TankTillTusen.Domain`.
+
 ```
-MerEllerMindre.Domain/
-├── Commands.cs    # CreateGame, JoinGame, StartGame, SubmitGuess
-├── Events.cs      # GameCreated, PlayerJoined, GuessSubmitted, etc.
-├── Errors.cs      # GameNotFound, AlreadyGuessed, DifferenceOutOfRange
-├── State.cs       # GameState, Player, GamePhase enum
-└── Decider.cs     # Evolve, Decide, Fold, Result<T>, GameContext
+MerEllerMindre.Domain/               HAND-WRITTEN: what a declaration cannot say
+├── Decider.Impl.cs    # the decide/evolve bodies, Fold, Result<T>, GameContext
+├── State.cs           # partial record GameState: its DERIVED members (TotalScore, HasNextQuestion, ...)
+├── Projections.cs     # Projections.X(GameState): how each view is read off the state
+├── Questions.cs       # QuestionPack and its CSV parser
+└── QuestionChecks.cs  # authoring checks for tools/pack.cs
+
+obj/                                 GENERATED from specs/mer-eller-mindre.em.yaml
+├── Commands.g.cs, Events.g.cs, Errors.g.cs   # the c:, e:, x: records and their unions
+├── Types.g.cs         # the enums and records of `types:` (GamePhase, Direction, Player, Question, QuestionRound, ...)
+├── State.g.cs         # partial record GameState: the props of `s: Game`, what each starts at, Initial
+├── Views.g.cs         # one record per `v:` that has props (RosterView, RoundScoresView, ...)
+└── Decider.g.cs       # the Evolve/Decide switches, the lifecycle guards, the type of each body
 ```
+
+Never hand-write an enum, a record, a state prop or a view record: declare it in the spec
+(`types:`, the `s:` element, a `v:` element) and it is C# at the next build. A hand-written
+declaration of a declared name does not compile, and the hand-written part of a generated
+record computes and stores nothing (`HandWrittenPartsTests`).
 
 ### Source of Truth
 
@@ -64,16 +80,52 @@ specs/tasks.md                   # Historical implementation checklist (all done
 .claude/constitution.md          # Coding standards
 ```
 
-### emlang Syntax (in mer-eller-mindre.em.yaml)
+### emlang Syntax (decider dialect, in `specs/*.em.yaml`)
 
 YAML element types (one key per element, plus optional `props`):
 
-- `t:` — Trigger (actor role + originating screen)
+- `a:` / `auto:` — Initiator: an actor (role + originating screen) / an automation (gear)
 - `c:` — Command
 - `e:` — Event (carries the stream, e.g. `Game / LobbyOpened`)
-- `x:` — Exception (business error)
+- `x:` — Rejection (a business refusal a hand-written body returns)
 - `v:` — View (read model)
-- `tests:` — GWT cases (`given:` events/views, `when:` commands, `then:` events/views/exceptions)
+- `s:` — State (the decision model, `s: Game`; its `phase` prop lists the phases)
+- `tests:` — decision test (`given:` one `s:`, `when:` a command, `then:` events or one `x:`),
+  fold test (`given:` events, `then:` one `s:`), projection test (`given:` events, `then:` a view)
+
+Lifecycle keys (ADR 022; siblings of `props:`, in `steps` only):
+
+- `during:` on a command — the positions it is taken in (`absent`, a phase, or a list)
+- `otherwise:` on a command — the rejection it answers in every other phase: one name, or a
+  mapping from phase to name (`{ lobby: GameNotStarted, ended: GameAlreadyEnded }`)
+- `enters:` on an event — the phase the model is in after it (none: the phase cannot move)
+- `absent:` on the state element — the rejection a command answers on the empty state
+
+The generator turns them into the guards of `Decide` and the phase assignments of `Evolve`.
+Never hand-write a guard on the phase or the empty state, a `Phase = ...`, or a `return` of a
+lifecycle rejection in `Decider.Impl.cs`. The last does not compile: a decide body returns the
+type of its own slice (ADR 029), `<Command>Decision`, whose cases are the slice's `x:` steps
+and `Ok` of the events that follow the command (`return new NotCurrentLot();`,
+`return new Ok<PlaceBidEvent[]>([...])`).
+
+Invariant keys (ADR 028; on the state element, siblings of `props:`):
+
+- `invariants:` — a mapping from a sentence to what must hold of every state an accepted
+  decision leaves behind: `holds:` (one predicate of the dialect's closed predicate language,
+  or a list) and an optional `during:` (the phases it speaks of)
+- `derived:` — a function of the state a predicate may read (`totalScore: Guid -> int`); its
+  body is the hand-written member of the state record of that name
+
+The generator turns every `holds:` into a C# predicate in `Histories.g.cs`; the random
+histories check it after every accepted decision, and a run fails for an invariant that is
+broken AND for one that no state exercised. A red invariant is a finding: fix the body or the
+sentence, spec first, and never the seam.
+
+Gates and rejection copy (ADR 023): a body guards its own gates (the sender is a player, the
+round named is the current one, "next" and "end" come in turn) and never relies on the web
+shell not sending something. Every rejection has its Swedish text as a label in the game's
+`specs/<game>.xm.yaml` (`labels: sv:`, keyed by the rejection's name); there is no C# switch
+from rejection to text, and the site refuses to start if a declared rejection has no label.
 
 See `specs/CLAUDE.md` for the full cheat-sheet.
 
@@ -95,11 +147,18 @@ See `specs/CLAUDE.md` for the full cheat-sheet.
 
 ## Workflow
 
-1. **Spec first**: Update `specs/mer-eller-mindre.em.yaml`
-2. **Domain types**: Add records matching the spec
-3. **Decider**: Update `Evolve` and `Decide` switches
-4. **Tests**: Implement GWT from `?TestName?` blocks
-5. **Web**: HTMX endpoints and Razor pages
+1. **Spec first**: Update `specs/mer-eller-mindre.em.yaml`, and `em lint` until `OK`. A new
+   enum, record, state prop or view prop is declared THERE (`types:`, the `s:` element, a `v:`
+   element): its C# is generated at the next build (ADR 030)
+2. **Decider**: Write the new bodies in `Decider.Impl.cs` (the switches, the lifecycle guards
+   and the phase folding are generated; a missing body is CS8795, and a body returns the
+   generated type of its own slice, ADR 029). A new rejection needs an `x:` step, a scenario
+   and a label in the xm document. A new `derived:` prop needs its member in `State.cs`, a
+   new view its method in `Projections.cs`
+3. **Tests**: the scenarios of the spec's `tests:` ARE the tests (`SpecTests.g.cs`, ADR 017),
+   beside the random histories and the invariants (`Histories.g.cs`, ADR 026, 028).
+   Hand-write a test only for what a scenario cannot say
+4. **Web**: HTMX endpoints and Razor pages
 
 ## Game ideas / scaling
 
@@ -143,16 +202,42 @@ formulas). No `.csproj`, no global tool.
   - `merge --out <path>` concats + dedups staging into a valid pack CSV; `--out` required,
     refuses the live-pack path unless `--force`.
 - emlang codegen = `src/Emlang.Generators`, THIS repo's own Roslyn analyzer (ProjectReference,
-  `OutputItemType="Analyzer"`): Commands/Events/Errors + Decider.g.cs + SpecTests.g.cs are
-  generated into obj/ from `EmlangPrefix`-tagged AdditionalFiles (ADR 016-018; ADR 020 is
-  superseded in part — generators are per app, the xmlang repo holds only the two DSLs).
-  Specs are in the emlang decider dialect (`s: Game` state element, `a:`/`auto:`
-  initiators, folds by reference): github.com/MartinRL/xmlang/blob/main/emlang-dialect.md
-- em linter = the `Emlang.Cli` global tool (github.com/MartinRL/xmlang):
-  `dotnet tool install -g Emlang.Cli`, then `em lint specs/<game>.em.yaml`
-  (reads `.emlang.yaml` from repo root). Replaces the Go `emlang lint`.
-- xm linter = the `Xmlang.Cli` global tool (github.com/MartinRL/xmlang):
-  `dotnet tool install -g Xmlang.Cli`, then `xm lint specs/<x>.xm.yaml`.
+  `OutputItemType="Analyzer"`): Commands/Events/Errors + Decider.g.cs + Types/State/Views.g.cs
+  (the enums, records, state and view records the spec declares) + SpecTests.g.cs are
+  generated into obj/ from `EmlangPrefix`-tagged AdditionalFiles (ADR 016-018, 022, 025, 030;
+  ADR 020 is superseded in part: generators are per app, the xmlang repo holds only the two DSLs).
+  It has NO YAML reader of its own: it consumes the `Emlang` NuGet package (shipped inside the
+  analyzer, from `local-nuget/`), the code `em lint` runs. **A spec that does not lint does not
+  build**: a lint error is the compiler error `EM0002` on the line of the spec (`EM0001` = not
+  an emlang document, `EM0003` = a lint warning, `EM0004` = valid emlang this generator has no
+  convention for). `.emlang.yaml` is an AdditionalFiles item too, so the build ignores exactly
+  the rules the CLI ignores.
+  Specs are in the emlang decider dialect and TYPED (root `types:` section; `s: Game` state
+  element, `a:`/`auto:` initiators, declared lifecycle, folds by reference): see
+  `specs/CLAUDE.md` and github.com/MartinRL/xmlang/blob/main/emlang-dialect.md
+- Random histories (ADR 026): each `*.Domain.Tests` project also gets `Histories.g.cs`, a test
+  of random command histories of the game's decision model, generated from what the spec
+  DECLARES (the matrix, the slices, `enters:`, the types and their ranges). Hand-written per
+  game: `HistorySeam.cs` only (the context, the packs it can be opened on, a draw the types
+  cannot make well). A failure prints the shortest failing history and two numbers. Replay it:
+  `EM_SEED=<seed> EM_HISTORY=<n> dotnet test src/<Game>.Domain.Tests --filter "FullyQualifiedName~Histories" --logger "console;verbosity=detailed"`
+  (PowerShell: `$env:EM_SEED = '<seed>'; $env:EM_HISTORY = '<n>'` first). `EM_HISTORIES=10000`
+  is a deep run of the fixed seed, `EM_TODAY=yyyyMMdd` another seed of the day. **A red run is
+  a finding about a body or about the spec: fix those, spec first. Never teach the seam not to
+  send what breaks, and never turn an assertion into a warning.**
+- em CLI = the `Emlang.Cli` global tool (github.com/MartinRL/xmlang):
+  `dotnet tool install -g Emlang.Cli`, then `em lint specs/<game>.em.yaml` (reads
+  `.emlang.yaml` from repo root) and `em matrix specs/<game>.em.yaml` (the command-by-position
+  matrix of the declared lifecycle: taken, or the rejection that answers there).
+- xm CLI = the `Xmlang.Cli` global tool (github.com/MartinRL/xmlang), 0.9.3:
+  `dotnet tool install -g Xmlang.Cli`, then `xm lint specs/<x>.xm.yaml` and
+  `xm resolve specs/<x>.xm.yaml` (per viewer and position: the surface she is on and the
+  commands she is shown and may send; `--persona`, `--position`, `--last` / `--history`,
+  `--json`). In an xm document a persona's `roles:` is a list (the host holds
+  `[host, Player]`: one person in two capacities) and `role:` is an error (`xm-unknown-key`).
+  The `Xmlang` package the web project references holds that resolver, `XmResolver`: the
+  application takes from it which commands a viewer is shown and may send, and
+  `XmConformanceTests` holds the shipped screens to it (ADR 027).
 
 ## Plans
 
