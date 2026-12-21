@@ -116,3 +116,37 @@ the three games and for a document that holds what they do not.
   prop is held by name: the generated predicate that reads it does not compile without it.
 - **A view prop marked `(@param)`** is a field of the generated record like any other. No
   spec has one.
+
+## Amendment (2026-12-21, later): a derived prop is declared by the generator
+
+"Not decided here" left one thing held by name only: `derived:` declared a signature, and
+nothing generated used it as a declaration, because a signature (`Guid -> int`) carried no
+parameter names. Since Emlang 0.9.4 a signature may name them, each after its type
+(`totalScore: Guid playerId -> int`), and the three specs name every parameter. Results:
+`docs/analysis/examples-to-laws/results/K10-application-on-0.9.4.md`.
+
+- **The generated state declares the member**, after `Initial`: a partial method for a
+  derived prop that takes arguments (`public partial int TotalScore(Guid playerId);`), a
+  get-only partial property for one that takes none (a predicate reads it as a property). Its
+  body is the implementing part, hand-written in `State.cs` with the same word:
+  `public partial int TotalScore(Guid playerId) => ...`. One keyword a derived prop is all
+  that changed in the three hand-written files (four members: one, one and two).
+- **What the compiler now says.** A derived prop without a body: CS8795 on the generated
+  declaration (CS9248 for a property), the error a missing decide body gives (ADR 018). A
+  body that names a parameter otherwise than the spec: CS8826, an error in the Domain
+  projects. A `partial` body the spec does not declare: CS0759. A body of the declared name
+  that is not `partial`: CS0111.
+- **The names are required here.** The dialect still takes `Guid -> int`; this generator
+  answers it with `EM0004` on the line of the derived prop, because a member cannot be
+  declared without them.
+- **The public surface is unchanged.** `partial` is not in metadata. The reflection dump of
+  K9 (`out/k9/surface.cs`: every exported type of the three Domain assemblies, in metadata
+  order, 3 075 lines) is identical before and after, the order of the members included.
+- **The test that looked for a name looks for the pair.** `HandWrittenPartsTests` held that
+  the text of `State.cs` contained the PascalCase name of every derived prop. It now holds
+  that the `partial` members of the hand-written state are exactly the derived props of the
+  spec, and `TypesEmitterTests` compiles the generated state with and without its
+  hand-written part.
+- **Section 5 is history in both halves.** A default on the `phase` prop is the linter's
+  finding now (`em-type-default`, `EM0002`), and the library reads an enum case as the
+  default of a record field (ADR 025, amendment).

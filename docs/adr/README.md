@@ -37,3 +37,4 @@ and **`game-design`** (product / game-rule decisions: how the game plays, not ho
 | [028](028-declared-invariants.md) | Invariants Are Declared on the State Element; Their Predicates Are Generated and Checked on Every Random History | architecture | Accepted |
 | [029](029-the-slice-is-the-type-of-a-body.md) | The Slice Is the Type of a Decide Body | architecture | Accepted |
 | [030](030-records-and-state-generated-from-types.md) | The Records and the State Are Generated from `types:` and the State Element | architecture | Accepted |
+| [031](031-the-host-sends-next-and-end.md) | The Host Sends "Next" and "End"; the Event Models Follow the Product | architecture | Accepted |

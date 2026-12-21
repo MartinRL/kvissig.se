@@ -165,6 +165,19 @@ Records and state generated from `types:` (step 2b):
 | Generated files that differ after the move to the newest library | | 0 of 27 (10,881 lines) | same |
 | Tests in kvissig | 943 green | 972 green | `dotnet test`, real tree |
 
+The language follow-ups and the owner's two rulings:
+
+| Measure | Before | After | Source |
+| --- | ---: | ---: | --- |
+| Tests of the language repository | 647 | 886 | `dotnet test`, xmlang |
+| Readers of a scenario value | 3 (linter, C# generator, Lean printer) | 1 | results X2, K10 |
+| Clauses of the selection rule that name the viewer without a persona | 1 (for nine hours) | 0 | results X3 |
+| Moments of a two-round game where the spectator is resolved to what the owner ruled, of 39 | 30 | 39 | same |
+| `xm lint` warnings per experience document | 2 | 0 | `xm lint` 0.9.5, real tree |
+| Rows of the conformance test: agree / pinned | 51 / 6 | 51 / 6, by a smaller difference | results K10 |
+| Scenarios, three games | 177 | 171 | same |
+| Tests in kvissig | 972 green | 995 green | `dotnet test`, real tree |
+
 Predictions registered before the work they are about, across the investigation and this run:
 
 | Round | Registered | Predictions | Held | Failed | The failures |
@@ -378,6 +391,117 @@ Lines that might survive:
 - "The examples had been well-behaved in exactly the way a caller is not."
 - "A missing text used to stop the compiler and now stops the start."
 - "None of them throws, so none of them shows up as a crash. They were simply taken."
+
+### 2026-12-21, night: the application on the language of the day after
+
+`results/K10-application-on-0.9.4.md` (the end state is 0.9.5), ADR 031. The application moved
+to the language as the follow-ups left it, with the owner's two rulings built in.
+
+- **Two readers had agreed on every value, and one could simply be deleted.** The library's
+  reading of a scenario value replaced the generator's own, 80 lines out. The three generated
+  test files did not move by a byte across 177 scenarios.
+- **A derived prop without a body no longer compiles.** The specification names its
+  parameters, the generator declares it as a partial member of the state record, and the
+  hand-written half implements it. The public surface of the assemblies is identical.
+- **The ruling did not close what it was meant to close.** With the host as the sender of
+  "next" and "end", the two lint warnings per document are gone and the exception in the web
+  shell is deleted. But the conformance table still says 51 rows agree and 6 are pinned, the
+  same six. Behind "the model says a processor sends it" stood a second, smaller disagreement
+  that nobody could see while the first was in the way: the product hides one of two buttons
+  where the specification says to draw it disabled with its reason.
+- **The spectator agrees everywhere.** A viewer who is nobody is drawn what the resolver
+  resolves at all 26 moments of a game, and nothing is pinned.
+- **The history test got shallower, and says so.** A person's command is always in turn, so
+  the host's "next" is sent all through a round and refused by its gate, five times as often
+  as before. In one game 12% of the histories now reach the end, where 27% did. Every
+  coverage assertion still holds, with less room.
+- **Three sentences of the language builder's list were wrong**, and each was found by a red
+  test or a scratch edit: a test said to "still work" was the one red test after the bump, a
+  table said to be deletable whole was needed with no game in view, and `x?.Name.Should()`
+  silently skips an assertion when `x` is null.
+
+Checked in the real tree after the merge: 995 tests green, both linters clean under 0.9.5
+(no warning left in any experience document), both gates green, the two probes unchanged.
+
+Lines that might survive:
+
+- "Behind the disagreement everyone knew about stood a smaller one nobody could see while the
+  first was in the way."
+- "The ruling was expected to be six lines of YAML. It was twelve lines and six bodies, and
+  it left a read model dead that no linter would have reported."
+
+### 2026-12-21, evening: a rule that lasted nine hours
+
+`DESIGN.md`, "The owner's rulings", and `xmlang/rfcs/0001-evidence/X3-selection-for-nobody.md`.
+The owner made two product decisions. The spec follows the product: the host, and only the
+host, sends "next" and "end". And the round results are for everyone, so a viewer who has the
+link and is no member keeps what she sees today.
+
+- **The two decisions met a rule written that afternoon.** The rule said that a viewer who is
+  nobody is advanced only by what nobody in particular causes. It had been added to keep a
+  stranger off a screen that said "your bid is placed". With "next" as a person's act, she
+  would sit on the last round's results while the table played on: 9 of 39 moments in three
+  games.
+- **The clause had never been the thing that protected her.** On the documents as they stood,
+  the rule with the clause and the rule without it gave the same surface at every one of the
+  39 moments. The document's own `for:` had done the work. Three remedies had been applied to
+  one fault that morning; the first was enough, the second watches for the next one, and the
+  third was dead weight that turned into a defect the moment a person took over an
+  automation's job.
+- **What remains is the rule everybody already had.** An event advances every viewer but a
+  peer. Whoever has no part in the game follows the game. One sentence shorter in the
+  specification, one condition shorter in the code, 39 of 39 moments.
+- **"The host sends it" is not six lines.** The dialect demands that an event of a person's
+  slice says who acted. The decision changed who is accountable for the event, so the event
+  must say so: twelve lines of specification and six bodies.
+- **A processor's todo list outlives its processor.** With the two automations gone, the read
+  model they gated on is a view nobody composes and nothing reads, and the defaults then owe
+  it to every viewer. No lint rule speaks.
+- **The guard reports the innocent too.** The lint rule for "a surface that addresses its
+  reader and is for nobody" now fires on the round results, where the marked row is one she
+  need not have. It cannot tell "your bid is placed" from "your row, if you have one". That
+  is in the copy, not in the model.
+
+Checked by the lead: 886 tests green in the language repository.
+
+Lines that might survive:
+
+- "A rule written for one viewer lasted nine hours."
+- "Whoever has no part in the game follows the game."
+- "The fault was repaired at the wrong one of two filters."
+- "The decision changed who is accountable for the event, and the event must say so."
+
+### 2026-12-21: the language, the day after
+
+`xmlang/rfcs/0001-evidence/X2-language-follow-ups.md`. Five builders had used the two
+languages for a day and each came back with a short list. Twelve items, none larger than a
+function. The language repository went from 647 tests to 792.
+
+- **The longest job was deleting.** The linter and the Lean printer each had their own
+  reading of what a value in a scenario is. Now the library has one, the two callers are 78
+  and 60 lines shorter, and the printed bytes did not move.
+- **The smallest rule took the most care.** A viewer who is nobody is moved only by what
+  nobody in particular causes. One condition in one function. To show that nobody else was
+  moved, 27 moments in three games were asked for the stranger and the full output for the
+  two personas was compared byte for byte.
+- **Two of the reports were wrong in a way only building could show.** A row said to be
+  unexercisable was not. And a syntax the lead proposed cannot be written in YAML without
+  quotes, for the same reason the language had chosen a comma a day earlier.
+- **One fix reached further than its report.** Making a join form at a started game say
+  "already started" also changed what an approver's inbox says about a draft invoice, in a
+  document nobody had mentioned.
+- **A rule of the design was reversed by its own amendment.** A step that names a lifecycle
+  rejection was "allowed and adds nothing". Since the slice became the type of a body it adds
+  a case to that type, so it is an error now, and 28 such steps left the accounts-payable
+  document.
+
+Checked by the lead: 792 tests green in the language repository, the owner's four files
+untouched, the three game specifications lint clean under the new version.
+
+Lines that might survive:
+
+- "Twelve items, none larger than a function, and the longest job among them was deleting."
+- "A viewer who is nobody is moved only by what nobody in particular causes."
 
 ### 2026-12-21: no declaration left to write
 

@@ -179,3 +179,28 @@ refusal by name with a scenario, or a declared range corrected.
 - **Not derived**: the context and its reference data, a value that is valid only by meaning,
   several instances of a model at once, and the views (the document does not say in which
   positions a view exists, so "every projection is total" is not a declaration).
+
+## Amendment (2026-12-21): a seam for a second opinion
+
+The Lean spike compared a second decider with the application's on the histories this test
+plays, and had to shadow the name `Decider` in the tests' namespace to listen
+(`prototypes/lean/s8-generated-bench/RESULTS.md`, section 6: "a trick with a name"). The seam
+now has the hook that section asked for.
+
+- **The hook.** The generated half of `HistorySeam` declares
+  `static partial void Decided(HistoryRun run, <State> before, <Command> command, <Context> context, Result<<Event>[]> result, ref string? difference)`.
+  The harness calls it once per decision, after the decider has returned and before any event
+  is folded: with the state the decider was asked on, the command, the context of the history
+  and the answer. The context is the one the seam's own `Context` made, so a seam that has to
+  replay its answers to a second decider (ids, the clock, a draw) wraps it there.
+- **It may differ.** A hook that sets `difference` fails the history as assertion S, after
+  the decider's own answer has been held to the declarations, with that text, the shortest
+  failing history and its replay line, like any other failure. A hook that throws is a
+  difference too. A differential test is a dozen lines in a seam and needs no harness of its
+  own; a recorder writes the decision down and sets nothing.
+- **It costs nothing unwritten.** A partial method without a body is compiled away with its
+  call. The three seams do not write it and are unchanged, byte for byte.
+- **Why a listener and not a replaceable `Decide`.** The other form proposed (a static `Func`
+  the harness calls in place of `Decider.Decide`) lets a second decider stand in for the
+  first: every assertion of this test would then be about the stand-in and no longer about
+  the application. A second opinion beside the first keeps the test what it is.

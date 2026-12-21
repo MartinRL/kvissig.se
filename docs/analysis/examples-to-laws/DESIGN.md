@@ -322,3 +322,37 @@ Where this section and the proposal differ, this section wins.
   adjective.
 - Keep a `RESULTS.md` of what you did, what you decided, what surprised you, and what you could
   not do, and deliver the same text as your final message.
+
+## The owner's rulings
+
+Decisions that were the owner's to make, in the order he made them. Each closes a question a
+builder had pinned with a test and left open.
+
+1. **The spec follows the product: the host sends "next" and "end"** (2026-12-21). The three
+   Event Models gave the two commands to a processor while the product has the host press a
+   button. Pacing is the host's social decision, so the initiator of those six slices is the
+   host, and only the host. Rejected: the product follows the spec (auto-advance or a timer),
+   and a new language notion of a processor's command delegated to a role. Consequence: the
+   two lint warnings per experience document, the six pinned rows of the conformance test and
+   the two-line exception in the web shell all go (ADR 031).
+   Built the same day, with one correction: the warnings and the exception went, the six
+   pinned rows did not. The resolver now renders the host both commands, each with its state
+   guards, and the specification draws a guard-refused command disabled with its reason. The
+   product draws one button and hides the other. One button or two is a new call for the
+   owner.
+2. **The round results are for everyone** (2026-12-21). A viewer who has the link to a
+   started game and is no member of it keeps what the application draws her today: the round's
+   card while a round is open, the round results when it is scored, the standings at the end.
+   The surface of the round results loses its `for:` line in the three experience documents.
+   Rejected: following the resolver as the documents stood (she would see less than today),
+   and "nobody watches a started game". A proper spectator board for the room is a feature of
+   its own, on the board, not part of this ruling. Open consequence, being measured: with
+   "next" as the host's act (ruling 1), the selection rule for a viewer without a persona must
+   still move her to the new round's card.
+3. **The deciders trust their context for fresh ids, and the specs say so** (2026-12-21). An id
+   the context mints is new: that is the whole contract of an id generator. The generated
+   history test no longer hands out an old id one time in a hundred, because a repeated id is
+   outside that contract and not an input the types allow. "Player ids are unique" is declared
+   as an invariant in the three specs. Rejected: a rejection per game for a join whose minted
+   id already exists (a guard against what does not happen, with copy nobody will read), and
+   leaving the sentence unsaid. In a proof the freshness of ids is a stated hypothesis.

@@ -223,3 +223,74 @@ refuses one thing more, and that refusal is not the resolver's.
 - **What would retire the rule.** The Event Model saying who joins (the join carries an
   identity, so the decider can answer "already in"), or the specification saying that a persona
   at an instance she has acted in is not owed the bare form of the command that brought her in.
+
+## Amendment (2026-12-21, later): the application on Xmlang 0.9.4
+
+Three things this decision worked around were the resolver's to say (K6, section 9, rows 1, 3
+and 4), and since 0.9.4 it says them. Results:
+`docs/analysis/examples-to-laws/results/K10-application-on-0.9.4.md`.
+
+- **A bare form at a game is answered for that game.** `Resolve` used to answer `PerInstance`
+  for a command on a surface without `during`, so `Experience` kept a second table, every
+  command by every position, filled from `XmResolver.Enablement`. The resolver now answers
+  `Taken` or `Refused` when an instance of the command's model is in view, and the table is
+  gone: what the join form is drawn disabled with, and what a refused join is answered with,
+  is read off the resolved command. One case is left, and it is no table. With NO game in
+  view a command that addresses a game still comes back `PerInstance`, "decided for the
+  instance the command addresses"; from there it addresses none, its model is absent, and
+  `Experience` asks `XmResolver.Enablement` what the lifecycle answers there. Dropping that
+  as well makes a join "hers to send" with no game in view, and three cases of
+  `WhoMaySendTests` say so.
+- **Routed to a form is the resolver's own answer.** `XmResolved.Routed` is the command of
+  the form a viewer without a persona is routed to. `Experience.RoutedTo` is
+  `Seen(at).Routed?.Command`, where it found a surface by the name in `Current`, checked its
+  kind and took its first command. `Current` is the surface itself, not its name.
+- **A viewer without a persona is advanced only by what nobody in particular causes.** On the
+  documents as they are (`Väntan` says `for:`, amendment above) every moment the tests hold
+  resolves as before.
+- **The catalog is asked about with no persona.** The application always did
+  (`Experience.Nowhere`); the specification now says why: a persona taken by acting is held
+  at the instance she acted in.
+- The conformance test says what it said: 51 rows agree and 6 are pinned, the same rows.
+  `xm lint` prints 0 errors and 2 warnings per document, and one info more for Mer eller
+  Mindre: `xm-self-without-for` on `Riktningsavslöjande`, a surface that tells the viewer
+  something about herself and is also shown to a viewer without a persona. It is left as it
+  is: what a spectator sees is the owner's decision.
+
+## Amendment (2026-12-21, last): the one exception is gone, and the round results are for everyone
+
+Two rulings of the owner on the same day, each on a difference this decision had pinned.
+Results: `docs/analysis/examples-to-laws/results/K10-application-on-0.9.4.md`.
+
+### A. The host sends next and end (ADR 031)
+The Event Models follow the product: next and end are the host's, from her round results.
+`Experience.Draws`, the one place where the application drew a command the resolver did not
+render, is deleted with the set of processors' commands it needed; `WhoMaySendTests` now holds
+that nothing is drawn to a viewer the resolver does not render it to. The six pinned rows of
+the conformance test are the same rows and a smaller difference: the resolver renders the
+host both commands, each to be put to the decider, and the product draws the one that would
+be taken (ADR 024, "still false": one button or two is the owner's call).
+
+### B. The round results are for everyone
+The amendment above ("Still pinned: the round results") put three answers to the owner. He
+chose the second: it is a party game, and the result is what everybody in the room wants to
+see. `RundresultatSpelare` declares no `for:` any more, in the three documents; one line each,
+no C#. When a round is scored the resolver now resolves a viewer without a persona to the
+round results, which is what the application drew all along: un-pinned. The surface keeps its
+name and its footer, both written for a player, and `xm lint` says so with one info per
+document (`xm-self-without-for`: it composes a view with `self:` and is also shown to a viewer
+who has no entry of her own). Expected, and accepted.
+
+### C. What the two do together to a viewer without a persona, and the clause that went away
+Xmlang 0.9.4 had a clause of its own for such a viewer: she is advanced only by an event of a
+slice that has no actor initiator. With A, "next" became a person's act, and under that clause
+the resolver left her on the round results of the round that was over while the application
+drew her the card of the round being played: 6 of the 26 moments of a game
+`ViewerWhoIsNobodyTests` holds (8 in BlindBudet, 8 in Tänk Till Tusen, 10 in Mer eller Mindre),
+two per game, measured on 0.9.4 and pinned for an hour. The language builder measured the same
+on his own table (X3, "Selection for nobody": 9 of 39 moments) and withdrew the clause. In
+Xmlang 0.9.5 an event advances every viewer but a peer, and a viewer who holds no role is
+nobody's peer: she follows the game. The application ends on 0.9.5: all 26 moments agree, and
+nothing is pinned. What keeps her off `Väntan` is the document's `for:` (amendment above) and
+the half of the selection default that was always there: an event moves a viewer only to a
+surface of her cell that composes its slice's view.

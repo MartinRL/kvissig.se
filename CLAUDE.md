@@ -61,7 +61,8 @@ MerEllerMindre.Domain/               HAND-WRITTEN: what a declaration cannot say
 obj/                                 GENERATED from specs/mer-eller-mindre.em.yaml
 ├── Commands.g.cs, Events.g.cs, Errors.g.cs   # the c:, e:, x: records and their unions
 ├── Types.g.cs         # the enums and records of `types:` (GamePhase, Direction, Player, Question, QuestionRound, ...)
-├── State.g.cs         # partial record GameState: the props of `s: Game`, what each starts at, Initial
+├── State.g.cs         # partial record GameState: the props of `s: Game`, what each starts at, Initial,
+│                      #   and the declaration of each `derived:` prop (its body is in State.cs)
 ├── Views.g.cs         # one record per `v:` that has props (RosterView, RoundScoresView, ...)
 └── Decider.g.cs       # the Evolve/Decide switches, the lifecycle guards, the type of each body
 ```
@@ -113,8 +114,10 @@ Invariant keys (ADR 028; on the state element, siblings of `props:`):
 - `invariants:` — a mapping from a sentence to what must hold of every state an accepted
   decision leaves behind: `holds:` (one predicate of the dialect's closed predicate language,
   or a list) and an optional `during:` (the phases it speaks of)
-- `derived:` — a function of the state a predicate may read (`totalScore: Guid -> int`); its
-  body is the hand-written member of the state record of that name
+- `derived:` — a function of the state a predicate may read, its parameters named
+  (`totalScore: Guid playerId -> int`). The generator declares it in the state record as a
+  partial member (`public partial int TotalScore(Guid playerId);`); its body is the
+  hand-written implementing part in `State.cs`, and a missing one is CS8795
 
 The generator turns every `holds:` into a C# predicate in `Histories.g.cs`; the random
 histories check it after every accepted decision, and a run fails for an invariant that is
@@ -153,8 +156,9 @@ See `specs/CLAUDE.md` for the full cheat-sheet.
 2. **Decider**: Write the new bodies in `Decider.Impl.cs` (the switches, the lifecycle guards
    and the phase folding are generated; a missing body is CS8795, and a body returns the
    generated type of its own slice, ADR 029). A new rejection needs an `x:` step, a scenario
-   and a label in the xm document. A new `derived:` prop needs its member in `State.cs`, a
-   new view its method in `Projections.cs`
+   and a label in the xm document. A new `derived:` prop is declared in the generated state
+   and needs its `partial` body in `State.cs` (CS8795 until it is written), a new view its
+   method in `Projections.cs`
 3. **Tests**: the scenarios of the spec's `tests:` ARE the tests (`SpecTests.g.cs`, ADR 017),
    beside the random histories and the invariants (`Histories.g.cs`, ADR 026, 028).
    Hand-write a test only for what a scenario cannot say
@@ -219,7 +223,8 @@ formulas). No `.csproj`, no global tool.
   of random command histories of the game's decision model, generated from what the spec
   DECLARES (the matrix, the slices, `enters:`, the types and their ranges). Hand-written per
   game: `HistorySeam.cs` only (the context, the packs it can be opened on, a draw the types
-  cannot make well). A failure prints the shortest failing history and two numbers. Replay it:
+  cannot make well; and, optionally, `Decided`: a second opinion on every decision, for a
+  recorder or a second decider). A failure prints the shortest failing history and two numbers. Replay it:
   `EM_SEED=<seed> EM_HISTORY=<n> dotnet test src/<Game>.Domain.Tests --filter "FullyQualifiedName~Histories" --logger "console;verbosity=detailed"`
   (PowerShell: `$env:EM_SEED = '<seed>'; $env:EM_HISTORY = '<n>'` first). `EM_HISTORIES=10000`
   is a deep run of the fixed seed, `EM_TODAY=yyyyMMdd` another seed of the day. **A red run is
@@ -229,7 +234,7 @@ formulas). No `.csproj`, no global tool.
   `dotnet tool install -g Emlang.Cli`, then `em lint specs/<game>.em.yaml` (reads
   `.emlang.yaml` from repo root) and `em matrix specs/<game>.em.yaml` (the command-by-position
   matrix of the declared lifecycle: taken, or the rejection that answers there).
-- xm CLI = the `Xmlang.Cli` global tool (github.com/MartinRL/xmlang), 0.9.3:
+- xm CLI = the `Xmlang.Cli` global tool (github.com/MartinRL/xmlang), 0.9.5:
   `dotnet tool install -g Xmlang.Cli`, then `xm lint specs/<x>.xm.yaml` and
   `xm resolve specs/<x>.xm.yaml` (per viewer and position: the surface she is on and the
   commands she is shown and may send; `--persona`, `--position`, `--last` / `--history`,

@@ -182,3 +182,43 @@ byte-identical before and after (10 881 lines).
   from the model's `EmElement` is gone.
 - What the library throws that is none of this is a defect of the library, and one error of
   the build (`EM0001`, with what was thrown) instead of a dead generator: ADR 030, section 5.
+
+## Amendment (2026-12-21, later): the generator on Emlang 0.9.4
+
+The library took what five builders had asked of it the day before (X2, "The language
+follow-ups", in the xmlang repository), and the generator moved to it. Results:
+`docs/analysis/examples-to-laws/results/K10-application-on-0.9.4.md`.
+
+- **A value of a scenario has one reader.** `TestsEmitter` read every test value a second
+  time (`Value`, `Scalar`, `Literal`, `IsMinted`, `ListLiteral`: its own rules for what is a
+  number, a truth value, a case, a fixture). It now asks the library (`EmSpec.Read`, the
+  function the linter's `em-test-value-type` is) and only writes the reading down as C#
+  (`TestsEmitter.Render`). The three `SpecTests.g.cs` are byte-identical before and after: on
+  every value of every scenario of the three games the two readings had agreed. Three
+  readings came with it that the emitter had no C# for: a Guid, a day and an instant written
+  out in a scenario, each of which used to become the name of a fixture.
+- **A cell of the matrix is taken, refused or undeclared** (`EmAnswer`). A null used to mean
+  "taken" and, unseen, also "nothing is declared here": the guard would have called the body
+  there. An undeclared cell is the linter's `em-lifecycle-missing`; where the configuration
+  ignores that rule the generator says `EM0004`, and the arm it emits throws.
+- **Two things the generator said in the linter's place are the linter's now**: a default on
+  the `phase` prop (`em-type-default`, so `EM0002`; the generator's own `EM0004` for it is
+  gone), and an invariant no state can exercise (`em-invariant-never-exercised`, a warning,
+  so `EM0003` and an error in the Domain projects, where a run of the histories used to fail
+  on C5).
+- **A lifecycle rejection listed as an `x:` step is an error**
+  (`em-lifecycle-rejection-as-step`): the decision type of a body (ADR 029) cannot hold a
+  case its body can never return, and the generator need not guard against one.
+- **The library reads an enum case as the default of a record field.** The test that pinned
+  its crash is gone. The wrapper that turns anything the library throws into one `EM0001`
+  stays, and is tested with a reading that throws (`SpecReading.Guarded`).
+- **`EmHolds.Text` is one line**: the generator's own folding of a predicate written over
+  several lines (`HistoryInvariants.OneLine`) is gone.
+- **`EM0004` has two new cases**: the undeclared cell above, and a derived prop that takes
+  arguments and does not name them (ADR 030, amendment).
+- 21 of the 27 generated files are byte-identical before and after. The six that differ are
+  the three `State.g.cs` and the three `Histories.g.cs`, each by the lines the amendments of
+  ADR 030 and ADR 026 add on purpose.
+- The same evening the packages moved once more, to 0.9.5, which differs from 0.9.4 in one
+  rule of the xm resolver (ADR 027, last amendment). For the generator the two are one
+  library: the 27 generated files are byte-identical under both.

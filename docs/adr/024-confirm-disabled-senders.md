@@ -143,3 +143,17 @@ are rendered to her, enabled or not. Until then the rule is said by hand, in one
   warning on the round results is gone with the six keys.
 - **`*ApplicationService.cs`** lose a method each and gain one: the services no longer choose
   between next and end.
+
+## Amendment (2026-12-21): who sends next and end is settled; one button or two is not
+
+ADR 031 closes the first half of the first item of "deliberately still false": the host sends
+next and end in the Event Models too, `MaySend` gives them to her by the resolver's role
+clause and by nothing written by hand, and the linter has nothing to warn about. The second
+half stands as written: of the two commands her round results compose, exactly one is drawn,
+chosen by has-next, and the other is hidden by state alone. The conformance test pins exactly
+that as its six rows (ADR 031). Drawing both is still one line per game, and still a decision
+about the product.
+
+The second item is closed by ADR 027 and its amendments: in a lobby a viewer with no identity
+is routed to the join form, and the round results are for everyone (the owner's ruling of
+2026-12-21), so the surface she is drawn there is no longer somebody else's.

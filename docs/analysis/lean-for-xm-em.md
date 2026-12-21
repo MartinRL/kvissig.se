@@ -550,3 +550,69 @@ De tre första stegen kräver inte Lean och ger mest per timme. Steg 5 är skylt
 Låt kvissig referera xmlang-källan direkt i stället för paket. Då blir en dialektändring och dess
 tre specar en och samma ändring, och kortet om `local-nuget/` på tavlan försvinner. Det enda att
 lösa är att Docker-bygget och CI behöver källan, till exempel som undermodul.
+
+## 16. Lean, omgång tre och fyra (2026-12-20 till 21)
+
+Avsnitt 15 byggdes steg för steg under två dygn. Loggen, huvudboken och alla förregistrerade
+prediktioner står i `docs/analysis/examples-to-laws/REPORT.md`. Det här avsnittet säger bara vad
+de två sista Lean-omgångarna ändrade i utredningens svar.
+
+### Omgång tre: modellen en dag senare (S7)
+
+Lean-modellen av BlindBudet hölls i takt med en dags ändringar i C#-koden: livscykeln deklarerad
+och vakterna genererade, nu också av Lean-elaboratorn.
+
+| # | Prediktion | Utfall |
+| --- | --- | --- |
+| P21 | De tre motbevisade egenskaperna blir satser | Föll, två av tre. Den tredje pekade ut en lek utan budrundor |
+| P22 | "Fasen går aldrig bakåt" bevisas utan att öppna en kropp | Höll, för godtyckliga kroppar |
+| P23 | Inget undantag går att nå | Höll |
+| P24 | Första jämförelsen ger noll skillnader | Höll, 328 630 beslut |
+| P25 | En underhållscykel kostar under 250 rader utanför bevis och 400 i bevis | Föll, 658 och 893 |
+| P26 | Minst en sats från S2 är falsk idag | Höll, 13 av 75 |
+
+Tilltron för varje rad står i `prototypes/lean/PROTOCOL-3.md`.
+
+Det viktigaste fyndet gällde inte Lean. Beviset för att fasen aldrig går bakåt krävde ett faktum
+som deklarationen saknade: en kropp ger bara ut händelser ur sin egen skiva. I Lean blev det
+kroppens typ. Dagen efter blev det kroppens typ också i den genererade C#-koden (ADR 029).
+
+### Omgång fyra: bänken genererad (S8)
+
+Språket fick ett andra mål. `em lean` skriver en händelsemodell i Lean-notationen, och Lean
+elaborerar det som skrivs.
+
+| # | Prediktion | Min tilltro | Utfall |
+| --- | --- | ---: | --- |
+| P27 | Det genererade dokumentet elaborerar utan handredigering | 70 % | Höll, 54 av 54 scenarier som satser |
+| P28 | Handskrivet utanför kroppar och bevis under 120 rader | 60 % | Föll med 7 rader, 127 mot 558 i S7 |
+| P29 | S7:s 139 satser bygger med under 40 ändrade rader | 65 % | Höll, 0 rader |
+| P30 | `lob-ap` under samma notation med under 80 rader | 50 % | Föll, 266 rader |
+| P31 | Samma bevistext för båda dokumenten, och ett felmeddelande som namnger vad som går bakåt | 60 % och 35 % | Första halvan föll, andra höll |
+| P32 | Appens genererade historiker kan spelas upp utan att ändra generatorn | 55 % | Höll |
+| P33 | Noll skillnader i första körningen | 85 % | Höll, 414 745 beslut |
+| P34 | Tre fjärdedelar av invarianterna översätts, och var och en avgörs på under 30 rader | 55 % | Alla 19 översattes. 13 krävde 641 rader nytt bevis |
+
+Av de 19 invarianterna blev 16 satser om varje nåbart tillstånd. Tre motbevisades med korta spel:
+två för att inget i specen säger att ett nytt id är nytt, den tredje för leken utan budrundor.
+Appens test med slumpade historiker mötte samma två orsaker samma förmiddag, från andra hållet.
+
+### Vad det ändrar i svaren
+
+- **Verifiera decide-kropparna.** Avsnitt 5 sade att spelen inte är värda en stående andra kropp.
+  Det gäller fortfarande vid varje ändring. Men cykeln kostar nu bara kropparna: när specen bytte
+  hela sitt typsystem behövde ingen av de 139 satserna röras. Som något man kör när reglerna
+  ändras är bänken billig nog att behålla.
+- **Påståendet genereras, beviset gör det inte.** En invariant som en gammal sats redan täcker
+  kostar en rad. En som säger något nytt om kropparna kostar en induktion över godtagna beslut.
+- **Kostnaden att bevaka är språkets, inte modellens.** Två gånger på två dygn växte språket, och
+  båda gångerna betalade Lean-notationen ungefär 400 rader. Det är priset för en andra
+  implementation av dialektens mening, och C#-generatorn betalar samma pris.
+- **Notationen var en notation för spel.** `lob-ap` visade nio antaganden: en modell per dokument,
+  att varje modell har faser, att en händelse går in i högst en fas, att livscykeln bara går
+  framåt.
+- **Lean som granskare av designen.** Tre gånger gav beviset något tillbaka till specen: skivan som
+  kroppens typ, förutsättningen "leken har en budrunda", och att nya id inte är nya.
+
+För en decider om pengar eller behörighet är rådet att börja i invarianterna: skriv meningen i
+specen och få tillbaka antingen en sats eller ett kort spel som bryter den.

@@ -29,7 +29,7 @@ the build: the generator runs the same linter with the same ignored rules, and *
 does not lint does not build** (ADR 025). A lint error is the compiler error `EM0002` on the
 line of the spec.
 
-`xm` is the CLI of the Experience Model beside each spec (`Xmlang.Cli` 0.9.3,
+`xm` is the CLI of the Experience Model beside each spec (`Xmlang.Cli` 0.9.5,
 `dotnet tool install -g Xmlang.Cli`):
 
 ```bash
@@ -154,9 +154,11 @@ finding of the linter, and so an error of the build on that line of the spec (AD
   rejection, and a rejection or an event of another slice, is no case of that type: returning
   one is CS0029. A new `x:` or `e:` step in a slice is a new case from the next build on. A
   helper shared by two slices returns a bool, never a rejection.
-- A rejection named in `absent:` / `otherwise:` is declared by that. Do not list it as an
-  `x:` step: the `x:` steps of a slice are exactly the rejections its body returns. (xm
-  labels a rejection that is declared by naming like one that is an `x:` step.)
+- A rejection named in `absent:` / `otherwise:` is declared by that, and by nothing else:
+  listed as an `x:` step of its command's slice it is an error of the linter
+  (`em-lifecycle-rejection-as-step`). The `x:` steps of a slice are exactly the rejections
+  its body returns. (xm labels a rejection that is declared by naming like one that is an
+  `x:` step.)
 - A refused position needs no scenario. An existing one must agree with the declaration.
 - A new phase goes in the phase enum of `types:` and nowhere else: the C# enum is generated
   from it (ADR 030), with `NotCreated` first for the `absent` position.
@@ -221,6 +223,12 @@ written here is now checked on states no scenario shows:
   with no round). A new record of reference data gets its edges there.
 - A new command needs nothing hand-written for the histories unless one of its props cannot be
   drawn well from its type: then one `Draw<Command><Prop>` hook in the seam.
+- **A second decider, a recorder or a differential test** stands in the seam's optional
+  `Decided` hook: `static partial void Decided(HistoryRun run, <State> before, <Command>
+  command, <Context> context, Result<<Event>[]> result, ref string? difference)`. It is told
+  every decision the decider returned from; a `difference` it sets fails the history, which
+  is printed whole with its replay numbers (assertion S). The three seams do not write it,
+  and then the call is compiled away.
 
 ### Invariants (ADR 028)
 
@@ -236,7 +244,7 @@ accepted decision.
     currentLotIndex: int (-1..) = -1
     lots: LotRound[]
   derived:
-    totalScore: Guid -> int
+    totalScore: Guid playerId -> int
   invariants:
     every bidder is a player:
       holds: all l in lots, all (p, _) in l.bids, any q in players, q.playerId == p
@@ -254,7 +262,7 @@ accepted decision.
 | `invariants:` | the state element, in `steps` | a mapping from a sentence to an invariant | The sentence is the name: it is the line of a failure report and the C# method. Write it as the business would say it |
 | `holds:` | an invariant | one predicate, or a list | A list is a conjunction whose members are checked, counted and reported one by one: `"sentence" (2 of 3)` |
 | `during:` | an invariant | a phase, or a list (never `absent`) | The positions it speaks of. None: every phase. It is checked on the state AFTER a decision, so the phase is the one the decision led to |
-| `derived:` | the state element | a mapping from a name to `T`, or `T1, ..., Tn -> T` | A function of the state a predicate may read, with a hand-written body: the member of the state record of that name, PascalCase (`totalScore: Guid -> int` is `AuctionState.TotalScore(Guid)`). Declare one only for a predicate that reads it (`em-derived-unused`) |
+| `derived:` | the state element | a mapping from a name to `T`, or `T1 name1, ..., Tn nameN -> T` | A function of the state a predicate may read. The generator declares it in the state record as a partial member, PascalCase (`totalScore: Guid playerId -> int` is `public partial int TotalScore(Guid playerId);`, one without parameters a get-only property), and its body is hand-written in `State.cs` as the implementing part: a missing body is CS8795. The parameters are named, as the body names them (the dialect also takes `Guid -> int`; this application's generator answers that with `EM0004`). Declare one only for a predicate that reads it (`em-derived-unused`) |
 
 The predicate language (the dialect's, closed; `em lint` checks it against the types):
 
@@ -297,7 +305,9 @@ one (C5). A state exercises a predicate when:
 
 So `(a implies b) and (not a implies c)` is exercised by no state. Write the two halves as
 two members of a `holds:` list: each then has its own count, and each is held to having been
-exercised. The same goes for "resolved implies X, and unresolved implies Y".
+exercised. The same goes for "resolved implies X, and unresolved implies Y". The linter says
+so before a run does (`em-invariant-never-exercised`, a warning: `EM0003`, and an error in
+the Domain projects).
 
 **What cannot be said, on purpose** (`em-invariant-refused` gives the reason on the line):
 
@@ -326,7 +336,7 @@ Two user roles + System. Events live on the `Game` stream; views are bare.
 - **Initiators (`a:` actor, `auto:` automation; "trigger" below) carry the role +
   originating screen**: a command is issued *from*
   a screen, which is itself a read model. Name the trigger after that screen:
-  `host / Quiz catalog`, `Player / Question`, `host / Game lobby`. The
+  `host / Quiz catalog`, `Player / Question`, `host / Game lobby`, `host / Round results`. The
   one exception is a plain UI entry point with no backing read model — the
   `Player / Join form` (you type a join code before any game state exists for you).
   `System / ...` triggers name the policy.
@@ -338,15 +348,16 @@ Two user roles + System. Events live on the `Game` stream; views are bare.
   trigger's role (`⚙️ System`) puts the gear in the **initiator lane** — the faithful
   analog of that gear icon, NOT a slice-name marker. It parses as plain UTF-8 (lint does
   not validate name content) and renders on the `⚙️ System` swimlane label. Apply it
-  CONSISTENTLY to all four System processors (`⚙️ System / Reveal direction`,
-  `⚙️ System / Score difference`, `⚙️ System / Ask next question`, `⚙️ System / End game`)
+  CONSISTENTLY to every System processor (Mer eller Mindre has two, `⚙️ System / Reveal direction`
+  and `⚙️ System / Score difference`; BlindBudet one, `⚙️ System / Reveal lot`; Tänk Till Tusen one,
+  `⚙️ System / Score round`)
   — never a subset, or the swimlane labels disagree. The System processors share ONE
   `System` initiator lane (distinguished by box name), a simplification of the canonical
   per-processor gear.
   Human-role triggers carry a head/face emoji on the SAME initiator-lane principle, one
   per swimlane so every lane is emoji-tagged (not just System): `🧑‍🏫 host /` (the
   quiz leader) and `🧑‍🎓 Player /` (the contestant). Apply each CONSISTENTLY to all of
-  that role's triggers (`🧑‍🏫 host / Quiz catalog`, `🧑‍🏫 host / Game lobby`;
+  that role's triggers (`🧑‍🏫 host / Quiz catalog`, `🧑‍🏫 host / Game lobby`, `🧑‍🏫 host / Round results`;
   `🧑‍🎓 Player / Join form`, `🧑‍🎓 Player / Question`) — same parse-as-UTF-8, renders on the
   swimlane label.
 - **Commands are bare**: `OpenLobby`, `SubmitDirection`.
@@ -365,9 +376,9 @@ the **slice's type** — one of three buckets, applied to ALL slices (never a su
 
 | Prefix | Slice type      | Meaning                                  | Slices |
 |--------|-----------------|------------------------------------------|--------|
-| `✍️`   | state-change    | writes the stream (command/processor)    | Open Lobby, Join Game, Start Game, Submit Direction, Submit Difference, Reveal Direction, Score Difference, Ask Next Question, End Game |
+| `✍️`   | state-change    | writes the stream (command/processor)    | Open Lobby, Join Game, Start Game, Submit Direction, Submit Difference, Reveal Direction, Score Difference, Ask Next Question, End Game (the last two are the host's: ADR 031) |
 | `👀`   | state view      | reads/shows state (screens + decider State) | Quiz Catalog, Game Lobby, Question, Waiting For Others, Direction Results, Round Results, Final Standings, Decision Model |
-| `📋`   | todo            | a `Todo /` read-model the gears gate on  | Outstanding Directions, Outstanding Differences, Game Progress |
+| `📋`   | todo            | a `Todo /` read-model the gears gate on  | Outstanding Directions, Outstanding Differences |
 
 `✍️` (write) / `👀` (read) are a deliberate read/write duality; `📋` is the todo subset
 of read-models. A processor slice is `✍️` (it writes) AND still carries `⚙️` on its
@@ -393,10 +404,16 @@ Consequences for this spec:
 - **`DirectionScored` and `DifferenceScored` are per-player** — one event per `playerId`.
   A single `RevealDirection` emits one `QuestionDirectionRevealed` plus N `DirectionScored`;
   a single `ScoreDifference` emits one `QuestionDifferenceRevealed` plus N `DifferenceScored`.
-- The four System slices (`Reveal direction`, `Score difference`, `Ask next question`,
-  `End game`) each read a `Todo /` read-model before their trigger. `Ask next question` /
-  `End game` both react to `QuestionDifferenceRevealed` and are mutually exclusive on
-  `Todo / Game progress`'s `hasNextQuestion`.
+- The two System slices of Mer eller Mindre (`Reveal direction`, `Score difference`) each
+  read a `Todo /` read-model before their trigger. BlindBudet has one processor
+  (`Reveal lot`) and Tänk Till Tusen one (`Score round`).
+- **Next and end are the host's, not a processor's** (ADR 031): the pacing of a game is her
+  social decision, and the product always had her press a button. `Ask next question` and
+  `End game` (and their sisters in the other two specs) are initiated by `host / Round
+  results`, and their events carry `hostPlayerId`, as every event of an actor-initiated
+  slice carries its actor (`em-actor-identity`). The two exclude each other by the gates of
+  their bodies (`NoNextQuestion`, `QuestionsRemain`): no read model stands between them, and
+  the `Todo / Game progress` the two gears once gated on is gone.
 
 ### Views (read models)
 
@@ -430,20 +447,20 @@ carry a lane:
 |----------------------------------|------------------------------------------------|
 | `Todo / Outstanding directions`  | `System / Reveal direction` (allDirectionsIn)  |
 | `Todo / Outstanding differences` | `System / Score difference` (allDifferencesIn) |
-| `Todo / Game progress`           | `System / Ask next question`, `End game`       |
 
 `Question card` derives its card text/items from the chosen **question pack**
 by index; those are not carried on events.
 
 Roles:
 
-- `host /` — exactly one (Martin, id0): `OpenLobby`, `StartGame`.
+- `host /` — exactly one (Martin, id0): `OpenLobby`, `StartGame`, and from her round results
+  `AskNextQuestion` and `EndGame`: she advances and ends the game (ADR 031).
 - `Player /` — one or more (Nils id1, Sven id2): `JoinGame`, `SubmitDirection`,
   `SubmitDifference`. **The host also plays** — Martin guesses through the same
   `Player /` slices (host ⊃ Player).
-- `System /` — processors named by action: `System / Reveal direction`,
-  `System / Score difference`, `System / Ask next question`, `System / End game`. The host
-  does **not** manually advance or end.
+- `System /` — processors named by action: `System / Reveal direction` and
+  `System / Score difference`. The two reveals fire by themselves, once every player has
+  answered; going on to the next question and ending the game do not: those are the host's.
 
 ### Event vocabulary
 
@@ -457,7 +474,7 @@ GameEnded` — the twåstegsraket: stage 1 (direction) reveal + bonus, then stag
 - `DirectionScored {…, playerId, guessedDirection, directionCorrect, bonusPoints}` —
   **per-player** stage-1 bonus (−10 | 0), one per player.
 - `QuestionDifferenceRevealed {questionIndex, correctDifference}` — stage-2 reveal, once;
-  the **progression gate** (`Ask next question` / `End game` react to it).
+  after it the host goes on (`Ask next question`) or ends the game (`End game`).
 - `DifferenceScored {…, playerId, …, roundScore, totalScore}` — **per-player** stage-2
   score, one per player; `roundScore = differencePoints + stage-1 bonus`.
 - No `AllGuessesSubmitted` event (it is a `Todo / Outstanding ...` condition).
@@ -526,7 +543,10 @@ slices:
 - **In a test** a `string` prop takes any text; a number, `true`/`false`, an enum case and
   `null` are checked against the type; every other bare word names a fixture of the test
   project's `Fixtures.cs` (`hostPlayerId: martinId`, `lots: [lot0Fresh]`). A prop the element
-  does not declare is `em-test-prop-undeclared`.
+  does not declare is `em-test-prop-undeclared`. A Guid, a day (`2026-09-01`) and an instant
+  with its offset (`2026-09-01T09:00:00Z`) may also be written out, and `minted` in a `then`
+  pins that a value is there. What a value IS has one reader, the library's (`EmValues.Read`):
+  `em lint` and the generated tests take a scenario the same way.
 - **What a type becomes in C# is the generator's convention, not the document's**
   (`src/Emlang.Generators/CodeGen/CSharp.cs`): a scalar is the C# type of the same name
   whatever its range, `T[]` is `IReadOnlyList<T>`, `map<K, T>` is `IReadOnlyDictionary<K, T>`,
@@ -547,11 +567,10 @@ slices:
   generator. That part computes and stores nothing: `HandWrittenPartsTests` fails for an
   auto-property or a field in it, and for a projection that does not return the generated
   record of its view.
-- **A default on the `phase` prop is `EM0004`**: the empty state is `absent`, and the
-  generated state starts at the sentinel.
-- **Known defect of the library (Emlang 0.9.3)**: an enum case as the default of a
-  RECORD FIELD (`colour: Colour = red` in `types:`) makes the linter throw; `em lint` dies
-  and the build says `EM0001`. On a state prop the same default works.
+- **A default on the `phase` prop is an error of the linter** (`em-type-default`, so
+  `EM0002`): the empty state is `absent`, and the generated state starts at the sentinel.
+- An enum case may be the default of a record field (`colour: Colour = red` in `types:`) as
+  of a state prop: it is `Colour.Red` in the generated record.
 - The vocabulary of each game (which prop has which type, and why) is the comment above its
   `types:` section.
 

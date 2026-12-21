@@ -6,6 +6,7 @@ kanban-plugin: board
 
 ## Planerat
 
+- [ ] Åskådartavla: en storskärmsvy för rummet. Den som öppnar spelets länk utan att vara med får en egen vy gjord för att ses på håll (aktuellt kort, vilka som har svarat, rundresultat, ställning) i stället för spelarens skärmar utan formulär. Kräver en åskådarpersona i xm-specarna och egna ytor; idag ser en icke-medlem spelarens rundresultat (beslut 2026-12-21)
 - [ ] Feedback-kanal: spelet saknar kontaktmöjlighet helt. Minsta version = mailto/formulär på slutskärmen (Final standings) för alla tre spelen
 - [ ] Loading states: `hx-indicator`/`.htmx-request`-CSS på gissa/bjud/lös-knapparna så dubbelklick och "hände nåt?" försvinner
 - [ ] Dela-CTA på slutskärmen (ShareButton finns bara i katalogerna) ; mätning av share-klick kräver ett eventverktyg först (ADR 021 släppte Plausible-eventen)
@@ -20,9 +21,18 @@ kanban-plugin: board
 
 ## Igång
 
+- [ ] Beslut 2026-12-21, decidern litar på sin omgivning för nya id: den genererade id-källan i historiktestet slutar upprepa sig, och invarianten "spelar-id är unika" deklareras i de tre em-specarna
+- [ ] Lean-retro: en rapport om vad Lean tillförde av värde (docs/analysis/)
+
 
 ## Färdigt
 
+- [x] Från exempel till lagar 2026-12-21: appen ligger på språkversion 0.9.5, både generatorn och webbprojektet. Generatorns egen läsning av scenariovärden är borttagen (bibliotekets används), härledda egenskaper deklareras av generatorn så att en saknad kropp inte kompilerar, och historiktestet har en krok för en andra decider. `local-nuget/` håller bara 0.9.5 och de globala verktygen `em` och `xm` är 0.9.5; 995 tester gröna
+- [x] Beslut 2026-12-21, specen följer produkten: värden (och bara värden) skickar "nästa" och "avsluta" (ADR 031). Initiativtagaren i de sex skivorna är värden, de sex händelserna bär `hostPlayerId`, och processorns att-göra-vy är borttagen ur de tre em-specarna. Lintvarningarna i xm-filerna och undantaget i webbskalet är borta. Kvar: sex fästa rader i konformanstestet av ett mindre skäl (en knapp eller två på värdens resultatskärm)
+- [x] Beslut 2026-12-21, rundresultatet är till för alla: ytan `RundresultatSpelare` har ingen `for:`-rad i de tre xm-specarna. Den som har länken men inte är med ritas det härledningen säger i alla 26 ögonblick av ett spel, inget fäst. Språkets särregel för en betraktare utan persona togs bort igen (en regel för alla)
+- [x] Från exempel till lagar 2026-12-21: avsnitt 16 i den svenska utredningen (docs/analysis/lean-for-xm-em.md) om Lean-omgång tre och fyra, med utfallet för prediktionerna P21 till P34 och vad de ändrar i utredningens svar
+- [x] Från exempel till lagar 2026-12-21, språkuppföljningen i xmlang: tolv ändringar som byggarna bad om. En betraktare utan persona flyttas bara av det ingen särskild orsakar; lintinfo för en yta som säger något om läsaren men är till för ingen; ett `x:`-steg som namnger en livscykelavvisning är ett fel; varning för en invariant som inget tillstånd kan pröva; en enda läsning av scenariovärden i biblioteket; lintern kraschar inte längre på ett enum-värde som standardvärde i ett postfält. xmlang: 792 tester gröna (647 före)
+- [x] Från exempel till lagar 2026-12-21, steg 2b: enum, poster, tillstånd och vyer genereras ur `types:` i de tre em-specarna (ADR 030), 54 handskrivna deklarationer borta och de nio handskrivna filerna gick från 1 539 till 1 035 rader; testet som vaktade glapp mellan spec och kod med reflektion är borttaget; generatorn ligger på `Emlang 0.9.3`; 972 tester gröna
 - [x] Från exempel till lagar 2026-12-21, steg 4: invarianter deklarerade på tillståndet i de tre em-specarna (23, 19 och 20 meningar), predikaten genereras och kontrolleras efter varje godtaget beslut i varje slumpad historik (ADR 028); BlindBudet och Tänk Till Tusen vägrar öppna på ett tomt paket (`AuctionPackEmpty`, `PuzzleSetEmpty`); skivan är typen för en decide-kropp, så fel avvisning eller fel händelse kompilerar inte (ADR 029); 943 tester gröna
 - [x] Från exempel till lagar 2026-12-21, xm i appen: `Xmlang 0.9.3` med härledningen (`XmResolver`); de tre xm-specarna har `roles:` och värden håller både värd- och spelarrollen; vem som visas och får skicka ett kommando kommer ur härledningen i stället för tre handskrivna switchar (ADR 027); konformanstest över 57 lägen (51 stämmer, 6 fästa: nästa och avsluta); den som bara har länken får anslutningsformuläret i stället för "Du är med!"; 842 tester gröna
 - [x] Från exempel till lagar 2026-12-21, steg 1b, 2a och 3: generatorn läser specen genom `Emlang`-biblioteket och en spec som inte lintar bygger inte (ADR 025); de tre em-specarna typade med `types:`, 76 props med intervall; ett test med slumpade historiker genereras per spel ur det specen deklarerar (ADR 026), 22 till 26 handskrivna rader per spel; första körningen hittade fyra fel som inget exempel visade (tomt frågepaket, decimalavstånd som spiller över, två spelare med samma id, produkt räknad i 32 bitar), rättade spec först; 747 tester gröna. Logg: docs/analysis/examples-to-laws/REPORT.md
