@@ -1,0 +1,37 @@
+name = "s6Differential"
+version = "0.1.0"
+defaultTargets = ["s6"]
+
+# Rules of the protocol (PROTOCOL.md): a `sorry` or any warning stops the build, and every
+# name a statement binds is written out.
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warn.sorry = true
+warningAsError = true
+
+# S2, unmodified, by path: the Lean decider under comparison.
+[[require]]
+name = "s2EmDsl"
+path = "../s2-em-dsl"
+
+[[lean_lib]]
+name = "S6"
+roots = ["S6.Replay"]
+
+# The comparison against S2's own bodies.
+[[lean_exe]]
+name = "s6"
+root = "Main"
+
+# Step 5: the same comparison against mutated copies of S2's Decider.lean. The copies and
+# MutMain.lean are generated under out/mutants/ by scripts/mutants.py (run it before building).
+[[lean_lib]]
+name = "Mut"
+srcDir = "out/mutants"
+globs = ["Mut.+"]
+
+[[lean_exe]]
+name = "s6mut"
+root = "MutMain"
+srcDir = "out/mutants"

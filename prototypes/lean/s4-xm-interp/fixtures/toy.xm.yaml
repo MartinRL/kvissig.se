@@ -1,0 +1,47 @@
+# A made-up pair, used only to develop the resolver. Not a document under test.
+xmlang: "0.6"
+model: toy.em.yaml
+personas:
+  Kund:
+    role: 🛒 Buyer
+  Handläggare:
+    role: Clerk
+  Gäst:
+surfaces:
+  Butik:
+    compose:
+      - v: Catalog
+      - c: OpenOrder
+  Order:
+    during: [open]
+    for: [Kund]
+    compose:
+      - v: Order card
+        fields:
+          primary: [item]
+          on-demand: [orderId]
+      - c: PayOrder
+        confirm: true
+        then: Butik
+  Betald:
+    during: { Order: [paid, shipped] }
+    compose:
+      - v: Order card
+      - c: ShipOrder
+  Arkiv:
+    for: [Kund]
+    during: [shipped]
+    compose:
+      - v: Order card
+      - c: ArchiveOrder
+        then: Saknas
+journeys:
+  Köp:
+    for: [Kund]
+    slices: [ "✍️ Open Order", "✍️ Pay", "✍️ Ship", "✍️ Refund", "✍️ Missing" ]
+labels:
+  sv:
+    Butik: Butiken
+    PayOrder:
+      $self: Betala
+      $confirm: Betala nu?

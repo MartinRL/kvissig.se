@@ -1,0 +1,81 @@
+# A made-up pair, used only to develop the resolver before DEFINITION.md was applied to the
+# four real documents. Not a document under test.
+slices:
+  👀 Shop:
+    - v: Catalog
+      props:
+        items: Item[]
+        query: string (@param)
+  ✍️ Open Order:
+    steps:
+      - a: 🛒 Buyer /Catalog
+      - c: OpenOrder
+        props: { item: string }
+      - x: OutOfStock
+      - e: Order / OrderOpened
+        props: { orderId: Guid, buyerId: Guid }
+      - v: Order card
+        props: { orderId: Guid, item: string, note: string }
+    tests:
+      opens:
+        given: [ { s: Order } ]
+        when: [ { c: OpenOrder, props: { item: a } } ]
+        then: [ { e: Order / OrderOpened } ]
+  ✍️ Pay:
+    steps:
+      - a: 🛒 Buyer /Order card
+      - c: PayOrder
+        props: { orderId: Guid }
+      - x: AlreadyPaid
+      - e: Order / OrderPaid
+        props: { orderId: Guid, buyerId: Guid }
+      - v: Order card
+    tests:
+      pays:
+        given: [ { s: Order, props: { phase: open } } ]
+        when: [ { c: PayOrder, props: { orderId: o } } ]
+        then: [ { e: Order / OrderPaid } ]
+      cannot pay twice:
+        given: [ { s: Order, props: { phase: paid } } ]
+        when: [ { c: PayOrder, props: { orderId: o } } ]
+        then: [ { x: AlreadyPaid } ]
+  ✍️ Ship:
+    steps:
+      - e: Order / OrderPaid
+      - v: Todo / Unshipped
+        props: { orderIds: "Guid[]" }
+      - auto: ⚙️ System / Shipping
+      - c: ShipOrder
+      - e: Order / OrderShipped
+        props: { orderId: Guid }
+      - v: Order card
+    tests:
+      ships:
+        given: [ { s: Order, props: { phase: paid } } ]
+        when: [ { c: ShipOrder } ]
+        then: [ { e: Order / OrderShipped } ]
+  ✍️ Refund:
+    steps:
+      - a: 🧑‍💼 Clerk /Order card
+      - c: RefundOrder
+      - e: Order / OrderRefunded
+        props: { orderId: Guid, clerkId: Guid }
+      - v: Order card
+    tests:
+      refunds:
+        given: [ { s: Order, props: { phase: paid } } ]
+        when: [ { c: RefundOrder } ]
+        then: [ { e: Order / OrderRefunded } ]
+  ✍️ Archive:
+    steps:
+      - a: 🧑‍💼 Clerk /Order card
+      - c: ArchiveOrder
+      - e: Order / OrderArchived
+        props: { orderId: Guid, clerkId: Guid }
+      - v: Order card
+  👀 Decision Model:
+    steps:
+      - s: Order
+        props:
+          orderId: Guid
+          phase: OrderPhase (open|paid|shipped)

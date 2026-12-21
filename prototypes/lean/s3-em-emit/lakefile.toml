@@ -1,0 +1,20 @@
+name = "emEmit"
+version = "0.1.0"
+defaultTargets = ["EmEmit", "em-emit"]
+
+# Same rules as factory-proofs and chex-lean: a `sorry` or any warning stops the build,
+# and every name a statement binds is written out.
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warn.sorry = true
+warningAsError = true
+
+# The compiler as a library: model (pass 1 target), reader (pass 1), emitter (pass 2), proofs.
+[[lean_lib]]
+name = "EmEmit"
+
+# The command-line program: wire JSON in, four C# files out.
+[[lean_exe]]
+name = "em-emit"
+root = "Main"

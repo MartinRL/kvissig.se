@@ -1,0 +1,9 @@
+<Project>
+  <!-- Stops MSBuild from walking up into the main kvissig tree: the runner takes its build
+       settings from the copy under out/refsrc, and its build output goes under out/. -->
+  <Import Project="$(MSBuildThisFileDirectory)out/refsrc/Directory.Build.props" />
+  <PropertyGroup>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)out/runner/obj/</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)out/runner/bin/</BaseOutputPath>
+  </PropertyGroup>
+</Project>

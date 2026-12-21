@@ -1,0 +1,18 @@
+name = "emCheck"
+version = "0.1.0"
+defaultTargets = ["EmCheck", "em-check"]
+
+# As in factory-proofs and chex-lean: no theorem is taken on trust. A `sorry` or any warning
+# stops the build, and every name a statement binds is written out.
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warn.sorry = true
+warningAsError = true
+
+[[lean_lib]]
+name = "EmCheck"
+
+[[lean_exe]]
+name = "em-check"
+root = "Main"

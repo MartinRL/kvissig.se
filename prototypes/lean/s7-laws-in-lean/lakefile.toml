@@ -1,0 +1,32 @@
+name = "s7LawsInLean"
+version = "0.1.0"
+defaultTargets = ["S7"]
+
+# Rules of the protocol (PROTOCOL.md): no theorem is taken on trust. A `sorry` or any warning
+# stops the build, and every name a statement binds is written out.
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+warn.sorry = true
+warningAsError = true
+
+# The notation, the document, the bodies and the proofs (root: S7.lean).
+[[lean_lib]]
+name = "S7"
+
+# The comparison with tonight's C# (step 5), against the bodies of S7/BlindBudet/Decider.lean.
+[[lean_exe]]
+name = "s7"
+root = "Main"
+
+# The same comparison against mutated copies of Decider.lean. The copies and MutMain.lean are
+# generated under out/mutants/ by scripts/mutants.py (run it before building these targets).
+[[lean_lib]]
+name = "Mut"
+srcDir = "out/mutants"
+globs = ["Mut.+"]
+
+[[lean_exe]]
+name = "s7mut"
+root = "MutMain"
+srcDir = "out/mutants"

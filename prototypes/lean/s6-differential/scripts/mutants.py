@@ -1,0 +1,94 @@
+# S6 step 5: plant one small mutation at a time in a COPY of S2's Decider.lean.
+# Each copy lives in its own namespace (Mut.Mxx) under out/mutants/, with nothing else changed,
+# and ends with the same three-line adapter Main.lean uses for S2's own bodies.
+# DEFINITION.md section 5 registers the list. Run from the spike folder: python scripts/mutants.py
+import io
+import os
+
+SOURCE = "../s2-em-dsl/S2/BlindBudet/Decider.lean"
+OUT = "out/mutants"
+
+MUTATIONS = [
+    ("M00", "none (control)", None, None),
+    ("M01", "overbid test <= becomes <",
+     "bids.filter fun kv => kv.2 ≤ trueWorth",
+     "bids.filter fun kv => kv.2 < trueWorth"),
+    ("M02", "an exact bid scores what the percentage formula gives (0), not the flat 10",
+     "else if winningBid = trueWorth then some 10",
+     "else if winningBid = trueWorth then some 0"),
+    ("M03", "rounding: a half goes down",
+     "let q := (2 * an + ad) / (2 * ad)",
+     "let q := (2 * an + ad - 1) / (2 * ad)"),
+    ("M04", "PlaceBid: the already-resolved check moved after the already-bid check",
+     "      if round.resolved then .rejected .LotAlreadyResolved\n"
+     "      else if (round.bids.lookup playerId).isSome then .rejected .AlreadyBid\n",
+     "      if (round.bids.lookup playerId).isSome then .rejected .AlreadyBid\n"
+     "      else if round.resolved then .rejected .LotAlreadyResolved\n"),
+    ("M05", "winners listed in bid order, not in player order",
+     "(players.filter fun p => round.bids.lookup p.playerId == some winningBid).map (·.playerId)",
+     "((round.bids.filter fun kv => kv.2 == winningBid).map (·.1)).filter fun id => players.any (·.playerId == id)"),
+    ("M06", "JoinAuction: the name check moved before the phase check",
+     "  | some _ => .rejected .AuctionAlreadyStarted",
+     "  | some _ =>\n"
+     "    if state.players.any (fun p => p.name == playerName) then .rejected .NameAlreadyTaken\n"
+     "    else .rejected .AuctionAlreadyStarted"),
+    ("M07", "rounding: a half goes to the even neighbour (banker's rounding)",
+     "let q := (2 * an + ad) / (2 * ad)",
+     "let q := if (2 * an) % (2 * ad) = ad ∧ ((2 * an + ad) / (2 * ad)) % 2 = 1 then (2 * an + ad) / (2 * ad) - 1"
+     " else (2 * an + ad) / (2 * ad)"),
+    ("M08", "totalScore sums over all lots, not only resolved ones",
+     "((state.lots.filter (·.resolved)).map fun l => (l.profits.lookup playerId).getD 0).sum",
+     "(state.lots.map fun l => (l.profits.lookup playerId).getD 0).sum"),
+    ("M09", "evolve of AuctionStarted never moves the lot index backward",
+     "{ state with phase := some .started, currentLotIndex := firstLotIndex }",
+     "{ state with phase := some .started, currentLotIndex := max state.currentLotIndex firstLotIndex }"),
+    ("M10", "EndAuction: only the first of the tied leaders wins",
+     "let winnerIds := (scoreboard.filter fun e => e.totalScore == maxTotal).map (·.playerId)",
+     "let winnerIds := ((scoreboard.filter fun e => e.totalScore == maxTotal).map (·.playerId)).take 1"),
+    ("M11", "sampleLots: <= becomes < (a pool of exactly seven is shuffled)",
+     "if pool.length ≤ count then pool",
+     "if pool.length < count then pool"),
+    ("M12", "evolve of RoundScored appends the profit instead of replacing the player's entry",
+     "{ l with profits := upsert playerId profit l.profits }",
+     "{ l with profits := l.profits ++ [(playerId, profit)] }"),
+]
+
+ADAPTER = """/-- S6: this copy, as a decider under comparison (the same adapter `Main.lean` gives S2's own bodies). -/
+def decider : S6.Decider where
+  initial := initial
+  outcome := fun state command context =>
+    match outcome state command context with
+    | .ok events => .ok events
+    | .rejected rejection => .rejected rejection
+    | .throws site => .thrown site
+  evolve := evolve
+
+"""
+
+
+def replace_once(text, old, new):
+    assert text.count(old) == 1, "expected exactly one occurrence of: " + old
+    return text.replace(old, new)
+
+
+def main():
+    original = io.open(SOURCE, encoding="utf-8").read()
+    os.makedirs(os.path.join(OUT, "Mut"), exist_ok=True)
+    log = []
+    for name, what, old, new in MUTATIONS:
+        text = original if old is None else replace_once(original, old, new)
+        text = replace_once(text, "import S2.BlindBudet.Spec\n", "import S2.BlindBudet.Spec\nimport S6.Replay\n")
+        text = replace_once(text, "\nnamespace BlindBudet\n", "\nnamespace Mut." + name + "\nopen BlindBudet\n")
+        text = replace_once(text, "end BlindBudet\n", ADAPTER + "end Mut." + name + "\n")
+        io.open(os.path.join(OUT, "Mut", name + ".lean"), "w", encoding="utf-8", newline="\n").write(text)
+        log.append("## %s: %s\n\n```\n- %s\n+ %s\n```\n" % (name, what, old, new))
+    imports = "".join("import Mut.%s\n" % m[0] for m in MUTATIONS)
+    entries = ",\n".join('    ("%s: %s", Mut.%s.decider)' % (m[0], m[1], m[0]) for m in MUTATIONS)
+    main_text = (imports + "\n/-! Generated by scripts/mutants.py: the comparison of S6 against mutated copies. -/\n\n"
+                 "def main (args : List String) : IO UInt32 :=\n  S6.run [\n" + entries + "] args\n")
+    io.open(os.path.join(OUT, "MutMain.lean"), "w", encoding="utf-8", newline="\n").write(main_text)
+    io.open(os.path.join(OUT, "mutations.md"), "w", encoding="utf-8", newline="\n").write("\n".join(log))
+    print("wrote %d copies under %s" % (len(MUTATIONS), OUT))
+
+
+main()

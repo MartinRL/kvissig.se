@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- S6: the history generator and C# runner. References the COPY of the BlindBudet domain
+       under out/refsrc (PROTOCOL-2: no dotnet build inside the main tree). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\out\refsrc\src\Blindbudet.Domain\Blindbudet.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

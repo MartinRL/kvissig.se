@@ -1,0 +1,75 @@
+# Every branch of em-fold-shape, since none of the five documents fires it.
+slices:
+
+  Open:
+    steps:
+      - a: Host /Catalog
+      - c: Open
+      - e: Game / Opened
+        props:
+          gameId: Guid
+          hostId: Guid
+      - v: Board
+    tests:
+      opens:
+        given:
+          - s: Game
+        when:
+          - c: Open
+        then:
+          - e: Game / Opened
+
+  Decision Model:
+    steps:
+      - s: Game
+        props:
+          gameId: Guid
+    tests:
+      a good fold:
+        given:
+          - e: Game / Opened
+        then:
+          - s: Game
+            props: { gameId: g1 }
+      no given at all:
+        then:
+          - s: Game
+            props: { gameId: g1 }
+      an empty given list:
+        given: []
+        then:
+          - s: Game
+      a view beside the event:
+        given:
+          - e: Game / Opened
+          - v: Board
+        then:
+          - s: Game
+      a state in the given:
+        given:
+          - s: Game
+        then:
+          - s: Game
+      a state and a view pinned:
+        given:
+          - e: Game / Opened
+        then:
+          - s: Game
+          - v: Board
+      a view and then a state pinned:
+        given:
+          - e: Game / Opened
+        then:
+          - v: Board
+          - s: Game
+      a view given and two states pinned:
+        given:
+          - v: Board
+        then:
+          - s: Game
+          - s: Game
+      a projection is no fold:
+        given:
+          - e: Game / Opened
+        then:
+          - v: Board

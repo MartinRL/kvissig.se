@@ -1,0 +1,125 @@
+# Branches of em-then-outside-query and em-state-without-fold, including the decision tests
+# that already break em-given-not-one-state (where the reference linter stops and the dialect
+# text does not).
+slices:
+
+  Order:
+    steps:
+      - a: Clerk /Desk
+      - c: PlaceOrder
+      - c: ShipOrder
+      - c: CancelOrder
+      - e: Order / OrderPlaced
+        props:
+          orderId: Guid
+          clerkId: Guid
+      - e: Order / OrderShipped
+        props:
+          orderId: Guid
+          clerkId: Guid
+      - e: Order / OrderCancelled
+        props:
+          orderId: Guid
+          clerkId: Guid
+      - e: Stock / StockReserved
+        props:
+          stockId: Guid
+          clerkId: Guid
+      - v: Board
+    tests:
+      placed and folded:
+        given:
+          - s: Order
+        when:
+          - c: PlaceOrder
+        then:
+          - e: Order / OrderPlaced
+      shipped but never folded:
+        given:
+          - s: Order
+            props: { orderId: o1 }
+        when:
+          - c: ShipOrder
+        then:
+          - e: Order / OrderShipped
+      emits what only the other model folds:
+        given:
+          - s: Order
+            props: { orderId: o1 }
+        when:
+          - c: PlaceOrder
+        then:
+          - e: Order / OrderPlaced
+          - e: Stock / StockReserved
+      a state that has no fold:
+        given:
+          - s: Shipment
+            props: { shipmentId: s1 }
+        when:
+          - c: ShipOrder
+        then:
+          - e: Order / OrderShipped
+      an empty state that has no fold:
+        given:
+          - s: Shipment
+        when:
+          - c: ShipOrder
+        then:
+          - e: Order / OrderShipped
+      one state beside an event:
+        given:
+          - s: Shipment
+            props: { shipmentId: s1 }
+          - e: Order / OrderPlaced
+        when:
+          - c: CancelOrder
+        then:
+          - e: Order / OrderCancelled
+      two states:
+        given:
+          - s: Order
+            props: { orderId: o1 }
+          - s: Shipment
+            props: { shipmentId: s1 }
+        when:
+          - c: CancelOrder
+        then:
+          - e: Order / OrderCancelled
+      a view and no state:
+        given:
+          - v: Board
+        when:
+          - c: CancelOrder
+        then:
+          - e: Order / OrderCancelled
+      a state and a view:
+        given:
+          - s: Order
+            props: { orderId: o1 }
+          - v: Board
+        when:
+          - c: CancelOrder
+        then:
+          - e: Order / OrderCancelled
+
+  Decision Model:
+    steps:
+      - s: Order
+        props:
+          orderId: Guid
+      - s: Stock
+        props:
+          stockId: Guid
+    tests:
+      a placed order:
+        given:
+          - e: Order / OrderPlaced
+        then:
+          - s: Order
+            props: { orderId: o1 }
+      reserved stock:
+        given:
+          - e: Stock / StockReserved
+        then:
+          - s: Stock
+            props: { stockId: k1 }
