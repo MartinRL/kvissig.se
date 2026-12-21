@@ -42,7 +42,7 @@ public partial record AuctionState
     public bool HasNextLot => CurrentLotIndex + 1 < Lots.Count;
 
     /// <summary>Running total: sum of a player's profits over resolved lots (signed).</summary>
-    public int TotalScore(Guid playerId) =>
+    public partial int TotalScore(Guid playerId) =>
         Lots
             .Where(l => l.Resolved)
             .Sum(l => l.Profits.TryGetValue(playerId, out var s) ? s : 0);

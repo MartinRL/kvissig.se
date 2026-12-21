@@ -1316,68 +1316,17 @@ slices:
                 - psMartin0
                 - psNils10
 
-  # --- Progression (System processor) --------------------------------------
+  # --- Progression (the host's) --------------------------------------------
 
-  # Minimal Todo read-model the progression processors gate on. The whole deck is on
-  # the stream (LobbyOpened carries questions), so totalQuestions = questions.Count and
-  # scoredQuestionCount / hasNextQuestion are projected as each question is answered.
-  # hasNextQuestion is the gate: true -> ⚙️ Ask next question, false -> ⚙️ End game
-  # (mutually exclusive). SEPARATE from State / Game, kept minimal. GT below proves it.
-  📋 Game Progress:
-    steps:
-      - v: Todo / Game progress
-        props:
-          gameId: Guid
-          questionIndex: int
-          totalQuestions: int
-          scoredQuestionCount: int
-          hasNextQuestion: bool
-    tests:
-      progress shows a next question while questions remain:
-        given:
-          - e: Game / LobbyOpened
-            props: { joinCode: joinCode, hostPlayerId: martinId, questions: [question0, question1] }
-          - e: Game / PlayerJoined
-            props: { playerId: nilsId, playerName: Nils }
-          - e: Game / GameStarted
-          - e: Game / QuestionDirectionRevealed
-            props: { questionIndex: 0, correctDirection: mer }
-          - e: Game / QuestionDifferenceRevealed
-            props: { questionIndex: 0, correctDifference: 40 }
-        then:
-          - v: Todo / Game progress
-            props: { questionIndex: 0, totalQuestions: 2, scoredQuestionCount: 1, hasNextQuestion: true }
-      progress shows no next question once the last is scored:
-        given:
-          - e: Game / LobbyOpened
-            props: { joinCode: joinCode, hostPlayerId: martinId, questions: [question0, question1] }
-          - e: Game / PlayerJoined
-            props: { playerId: nilsId, playerName: Nils }
-          - e: Game / GameStarted
-          - e: Game / QuestionDirectionRevealed
-            props: { questionIndex: 0, correctDirection: mer }
-          - e: Game / QuestionDifferenceRevealed
-            props: { questionIndex: 0, correctDifference: 40 }
-          - e: Game / NextQuestionStarted
-            props: { questionIndex: 1 }
-          - e: Game / QuestionDirectionRevealed
-            props: { questionIndex: 1, correctDirection: mindre }
-          - e: Game / QuestionDifferenceRevealed
-            props: { questionIndex: 1, correctDifference: 20 }
-        then:
-          - v: Todo / Game progress
-            props: { questionIndex: 1, totalQuestions: 2, scoredQuestionCount: 2, hasNextQuestion: false }
-
-  # Maps the lilac "möjliggör / ställ nästa fråga" on the board. Fires when
-  # Game progress shows hasNextQuestion. Presents the next question by index. The gate is
-  # the body's own as well (docs/adr/023), so the command is refused when sent out of turn:
+  # Maps the lilac "möjliggör / ställ nästa fråga" on the board, as the product has it: the
+  # host goes on from the round results, and the pacing of a game is hers (docs/adr/031).
+  # Presents the next question by index. The gates are the body's own (docs/adr/023), so the
+  # command is refused when sent out of turn:
   #   x: QuestionNotScored — the current question is not scored yet.
   #   x: NoNextQuestion    — the current question is the last one (End Game is what follows).
   ✍️ Ask Next Question:
     steps:
-      - e: Game / QuestionDifferenceRevealed
-      - v: Todo / Game progress
-      - auto: ⚙️ System / Ask next question
+      - a: 🧑‍🏫 host /Round results
       - c: AskNextQuestion
         props:
           gameId: Guid
@@ -1388,11 +1337,12 @@ slices:
       - e: Game / NextQuestionStarted
         props:
           gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
           questionIndex: int (1..)        # the question after the current one: never the first
       - v: Question card
     # Decider-true GWT: given the folded State / Game (current question scored, another
     # remains — hasNextQuestion derived true), when AskNextQuestion, then
-    # NextQuestionStarted at the next index. The gate is verified by Game progress' GT.
+    # NextQuestionStarted at the next index.
     tests:
       next question presented when one remains:
         given:
@@ -1438,17 +1388,15 @@ slices:
         then:
           - x: NoNextQuestion
 
-  # --- End (System processor) ----------------------------------------------
+  # --- End (the host's) ----------------------------------------------------
 
-  # Fires when Game progress shows NOT hasNextQuestion (mutually exclusive with Ask Next
-  # Question; both react to QuestionDifferenceRevealed and the gate decides which fires).
+  # The host ends the game from the round results of the last question (docs/adr/031; Ask
+  # Next Question and End Game exclude each other by the body's gates).
   # Computes the final scoreboard from each player's DERIVED totalScore; winnerIds = ALL
   # players tied at the lowest total (lowest score wins; ties share the win).
   ✍️ End Game:
     steps:
-      - e: Game / QuestionDifferenceRevealed
-      - v: Todo / Game progress
-      - auto: ⚙️ System / End game
+      - a: 🧑‍🏫 host /Round results
       - c: EndGame
         props:
           gameId: Guid
@@ -1458,6 +1406,7 @@ slices:
       - e: Game / GameEnded
         props:
           gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
           finalScoreboard: ScoreboardEntry[]
           winnerIds: Guid[]                     # all players tied at the lowest total
           endedAt: DateTimeOffset
@@ -1467,8 +1416,7 @@ slices:
     # hasNextQuestion derived false), when EndGame, then GameEnded with the scoreboard and
     # the lowest-total winner(s). x: QuestionsRemain while a question is left to play: the
     # current one is not scored, or another follows it. End Game / Ask Next are mutually
-    # exclusive by the body's own gates (docs/adr/023), as they were by the hasNextQuestion
-    # gate of the processor.
+    # exclusive by the body's own gates (docs/adr/023).
     tests:
       lowest score wins:
         given:
@@ -1632,7 +1580,7 @@ slices:
         # member of GameState), so an invariant that stands on one is independent of the bodies
         # in its logic and not in its vocabulary.
         derived:
-          totalScore: Guid -> int
+          totalScore: Guid playerId -> int
         # INVARIANTS (docs/adr/028; specs/CLAUDE.md, "Invariants"). What must never happen, in
         # every state an accepted decision leaves behind. The scenarios above show that a thing
         # can happen; each sentence below is checked on every state of the generated random

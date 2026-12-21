@@ -939,60 +939,16 @@ slices:
               pricePaid: 90
               playerProfits: [ppMartin0, ppNils10]
 
-  # --- Progression (System processor) --------------------------------------
+  # --- Progression (the host's) --------------------------------------------
 
-  # Minimal Todo read-model the progression processors gate on. The whole deck is on the
-  # stream (AuctionOpened carries lots), so totalLots = lots.Count and resolvedLotCount /
-  # hasNextLot are projected as each lot is resolved. hasNextLot is the gate: true ->
-  # ⚙️ Next lot, false -> ⚙️ End auction (mutually exclusive). SEPARATE from State / Game.
-  📋 Auction Progress:
-    steps:
-      - v: Todo / Auction progress
-        props:
-          gameId: Guid
-          lotIndex: int
-          totalLots: int
-          resolvedLotCount: int
-          hasNextLot: bool
-    tests:
-      progress shows a next lot while lots remain:
-        given:
-          - e: Game / AuctionOpened
-            props: { joinCode: joinCode, hostPlayerId: martinId, lots: [lot0, lot1] }
-          - e: Game / PlayerJoined
-            props: { playerId: nilsId, playerName: Nils }
-          - e: Game / AuctionStarted
-          - e: Game / LotRevealed
-            props: { lotIndex: 0, trueWorth: 100, winnerIds: [nilsId], pricePaid: 90 }
-        then:
-          - v: Todo / Auction progress
-            props: { lotIndex: 0, totalLots: 2, resolvedLotCount: 1, hasNextLot: true }
-      progress shows no next lot once the last is resolved:
-        given:
-          - e: Game / AuctionOpened
-            props: { joinCode: joinCode, hostPlayerId: martinId, lots: [lot0, lot1] }
-          - e: Game / PlayerJoined
-            props: { playerId: nilsId, playerName: Nils }
-          - e: Game / AuctionStarted
-          - e: Game / LotRevealed
-            props: { lotIndex: 0, trueWorth: 100, winnerIds: [nilsId], pricePaid: 90 }
-          - e: Game / NextLotStarted
-            props: { lotIndex: 1 }
-          - e: Game / LotRevealed
-            props: { lotIndex: 1, trueWorth: 50, winnerIds: [martinId], pricePaid: 40 }
-        then:
-          - v: Todo / Auction progress
-            props: { lotIndex: 1, totalLots: 2, resolvedLotCount: 2, hasNextLot: false }
-
-  # Fires when Auction progress shows hasNextLot. Presents the next lot by index. The gate is
-  # the body's own as well (docs/adr/023), so the command is refused when sent out of turn:
+  # The host goes on from the round results: the pacing of an auction is hers (docs/adr/031).
+  # Presents the next lot by index. The gates are the body's own (docs/adr/023), so the
+  # command is refused when sent out of turn:
   #   x: LotNotResolved — the current lot is not revealed yet.
   #   x: NoNextLot      — the current lot is the last one (End Auction is what follows).
   ✍️ Next Lot:
     steps:
-      - e: Game / LotRevealed
-      - v: Todo / Auction progress
-      - auto: ⚙️ System / Next lot
+      - a: 🧑‍🏫 host /Round results
       - c: AskNextLot
         props:
           gameId: Guid
@@ -1003,11 +959,11 @@ slices:
       - e: Game / NextLotStarted
         props:
           gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
           lotIndex: int (1..)             # the lot after the current one: never the first
       - v: Lot card
     # Decider-true GWT: given the folded State / Game (current lot resolved, another remains —
-    # hasNextLot derived true), when AskNextLot, then NextLotStarted at the next index. The gate
-    # is verified by Auction progress' GT.
+    # hasNextLot derived true), when AskNextLot, then NextLotStarted at the next index.
     tests:
       next lot presented when one remains:
         given:
@@ -1047,17 +1003,15 @@ slices:
         then:
           - x: NoNextLot
 
-  # --- End (System processor) ----------------------------------------------
+  # --- End (the host's) ----------------------------------------------------
 
-  # Fires when Auction progress shows NOT hasNextLot (mutually exclusive with Next Lot; both
-  # react to LotRevealed and the gate decides which fires). Computes the final scoreboard from
+  # The host ends the auction from the round results of the last lot (docs/adr/031; Next Lot
+  # and End Auction exclude each other by the body's gates). Computes the final scoreboard from
   # each player's DERIVED totalScore; winnerIds = ALL players tied at the HIGHEST total
   # (HIGHEST wins — the OPPOSITE of MEM; ties share the win).
   ✍️ End Auction:
     steps:
-      - e: Game / LotRevealed
-      - v: Todo / Auction progress
-      - auto: ⚙️ System / End auction
+      - a: 🧑‍🏫 host /Round results
       - c: EndAuction
         props:
           gameId: Guid
@@ -1067,6 +1021,7 @@ slices:
       - e: Game / AuctionEnded
         props:
           gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
           finalScoreboard: ScoreboardEntry[]
           winnerIds: Guid[]                     # all players tied at the HIGHEST total
           endedAt: DateTimeOffset
@@ -1076,7 +1031,7 @@ slices:
     # derived false), when EndAuction, then AuctionEnded with the scoreboard and the
     # HIGHEST-total winner(s). x: LotsRemain while a lot is left to play: the current one is not
     # revealed, or another follows it. End Auction / Next Lot are mutually exclusive by the
-    # body's own gates (docs/adr/023), as they were by the hasNextLot gate of the processor.
+    # body's own gates (docs/adr/023).
     tests:
       highest score wins:
         given:
@@ -1222,7 +1177,7 @@ slices:
         # member of AuctionState), so an invariant that stands on one is independent of the
         # bodies in its logic and not in its vocabulary.
         derived:
-          totalScore: Guid -> int
+          totalScore: Guid playerId -> int
         # INVARIANTS (docs/adr/028; specs/CLAUDE.md, "Invariants"). What must never happen, in
         # every state an accepted decision leaves behind. The scenarios above show that a thing
         # can happen; each sentence below is checked on every state of the generated random

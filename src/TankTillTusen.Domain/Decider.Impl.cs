@@ -252,7 +252,7 @@ public static partial class Decider
             return new NoNextPuzzle();
 
         return new Ok<AskNextPuzzleEvent[]>([
-            new NextPuzzleStarted(state.GameId, state.CurrentRoundIndex + 1, context.Now())
+            new NextPuzzleStarted(state.GameId, state.HostPlayerId, state.CurrentRoundIndex + 1, context.Now())
         ]);
     }
 
@@ -275,7 +275,7 @@ public static partial class Decider
             .ToList();
 
         return new Ok<EndGameEvent[]>([
-            new GameEnded(state.GameId, scoreboard, winnerIds, context.Now())
+            new GameEnded(state.GameId, state.HostPlayerId, scoreboard, winnerIds, context.Now())
         ]);
     }
 

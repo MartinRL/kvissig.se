@@ -60,7 +60,7 @@ public partial record TankState
     public bool HasNextPuzzle => CurrentRoundIndex + 1 < Rounds.Count;
 
     /// <summary>Running total: sum of a player's round scores over scored rounds.</summary>
-    public int TotalScore(Guid playerId) =>
+    public partial int TotalScore(Guid playerId) =>
         Rounds
             .Where(r => r.Scored)
             .Sum(r => r.RoundScores.TryGetValue(playerId, out var s) ? s : 0);
@@ -68,7 +68,7 @@ public partial record TankState
     /// <summary>Whether the solution a player holds for round i replays to a value on that
     /// round's puzzle. Declared in the spec as a derived prop (`solutionReplays`) for the
     /// invariant that every stored solution does: the decider reads it nowhere.</summary>
-    public bool SolutionReplays(int i, Guid playerId) =>
+    public partial bool SolutionReplays(int i, Guid playerId) =>
         InDeck(i)
         && Rounds[i].Solutions.TryGetValue(playerId, out var solution)
         && SolutionValidator.Validate(Rounds[i].Puzzle, solution) is not null;

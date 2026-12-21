@@ -89,14 +89,6 @@ public static class Projections
         return new OutstandingDifferencesView(state.GameId, questions);
     }
 
-    public static GameProgressView GameProgress(GameState state) =>
-        new(
-            state.GameId,
-            state.CurrentQuestionIndex,
-            state.Questions.Count,
-            state.Questions.Count(q => q.Scored),
-            state.HasNextQuestion);
-
     /// <summary>Running total at round i: sum of a player's round scores over scored questions up to and including i.</summary>
     private static int RunningTotal(GameState state, Guid playerId, int upToIndex) =>
         state.Questions

@@ -49,7 +49,7 @@ public partial record GameState
     public bool HasNextQuestion => CurrentQuestionIndex + 1 < Questions.Count;
 
     /// <summary>Running total: sum of a player's round scores over scored questions.</summary>
-    public int TotalScore(Guid playerId) =>
+    public partial int TotalScore(Guid playerId) =>
         Questions
             .Where(q => q.Scored)
             .Sum(q => q.RoundScores.TryGetValue(playerId, out var s) ? s : 0);

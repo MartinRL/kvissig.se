@@ -54,14 +54,6 @@ public static class Projections
             playerProfits);
     }
 
-    public static AuctionProgressView AuctionProgress(AuctionState state) =>
-        new(
-            state.GameId,
-            state.CurrentLotIndex,
-            state.Lots.Count,
-            state.Lots.Count(l => l.Resolved),
-            state.HasNextLot);
-
     public static ScoreboardView Scoreboard(AuctionState state) =>
         new(state.GameId, state.FinalScoreboard, state.WinnerIds);
 

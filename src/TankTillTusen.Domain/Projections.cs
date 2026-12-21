@@ -52,14 +52,6 @@ public static class Projections
         return new RoundScoresView(state.GameId, i, round.Puzzle.Target, round.SampleSolution!, playerResults);
     }
 
-    public static GameProgressView GameProgress(TankState state) =>
-        new(
-            state.GameId,
-            state.CurrentRoundIndex,
-            state.Rounds.Count,
-            state.Rounds.Count(r => r.Scored),
-            state.HasNextPuzzle);
-
     public static ScoreboardView Scoreboard(TankState state) =>
         new(state.GameId, state.FinalScoreboard, state.WinnerIds);
 

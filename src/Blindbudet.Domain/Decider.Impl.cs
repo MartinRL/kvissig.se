@@ -261,7 +261,7 @@ public static partial class Decider
             return new NoNextLot();
 
         return new Ok<AskNextLotEvent[]>([
-            new NextLotStarted(state.GameId, state.CurrentLotIndex + 1)
+            new NextLotStarted(state.GameId, state.HostPlayerId, state.CurrentLotIndex + 1)
         ]);
     }
 
@@ -284,7 +284,7 @@ public static partial class Decider
             .ToList();
 
         return new Ok<EndAuctionEvent[]>([
-            new AuctionEnded(state.GameId, scoreboard, winnerIds, context.Now())
+            new AuctionEnded(state.GameId, state.HostPlayerId, scoreboard, winnerIds, context.Now())
         ]);
     }
 

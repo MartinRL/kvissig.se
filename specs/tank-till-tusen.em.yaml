@@ -1067,63 +1067,16 @@ slices:
                 - prMartin
                 - prNils
 
-  # --- Progression (System processor) --------------------------------------
+  # --- Progression (the host's) --------------------------------------------
 
-  # Minimal Todo read-model the progression processors gate on. The whole set is on the stream
-  # (LobbyOpened carries puzzles), so totalRounds = puzzles.Count and resolvedRoundCount /
-  # hasNextPuzzle are projected as each round is scored. hasNextPuzzle is the gate: true ->
-  # ⚙️ Next puzzle, false -> ⚙️ End game (mutually exclusive). SEPARATE from State / Game.
-  📋 Game Progress:
-    steps:
-      - v: Todo / Game progress
-        props:
-          gameId: Guid
-          roundIndex: int
-          totalRounds: int
-          resolvedRoundCount: int
-          hasNextPuzzle: bool
-    tests:
-      progress shows a next puzzle while rounds remain:
-        given:
-          - e: Game / LobbyOpened
-            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
-          - e: Game / PlayerJoined
-            props: { playerId: nilsId, playerName: Nils }
-          - e: Game / GameStarted
-            props: { firstRoundIndex: 0, startedAt: startedAt }
-          - e: Game / PuzzleRevealed
-            props: { roundIndex: 0, sampleSolution: sampleSol0 }
-        then:
-          - v: Todo / Game progress
-            props: { roundIndex: 0, totalRounds: 2, resolvedRoundCount: 1, hasNextPuzzle: true }
-      progress shows no next puzzle once the last is scored:
-        given:
-          - e: Game / LobbyOpened
-            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
-          - e: Game / PlayerJoined
-            props: { playerId: nilsId, playerName: Nils }
-          - e: Game / GameStarted
-            props: { firstRoundIndex: 0, startedAt: startedAt }
-          - e: Game / PuzzleRevealed
-            props: { roundIndex: 0, sampleSolution: sampleSol0 }
-          - e: Game / NextPuzzleStarted
-            props: { roundIndex: 1, startedAt: startedAt }
-          - e: Game / PuzzleRevealed
-            props: { roundIndex: 1, sampleSolution: sampleSol1 }
-        then:
-          - v: Todo / Game progress
-            props: { roundIndex: 1, totalRounds: 2, resolvedRoundCount: 2, hasNextPuzzle: false }
-
-  # Fires when Game progress shows hasNextPuzzle. Presents the next puzzle by index and STAMPS
-  # its startedAt (the next round's clock starts). The gate is the body's own as well
-  # (docs/adr/023), so the command is refused when sent out of turn:
+  # The host goes on from the round results: the pacing of a game is hers (docs/adr/031).
+  # Presents the next puzzle by index and STAMPS its startedAt (the next round's clock starts).
+  # The gates are the body's own (docs/adr/023), so the command is refused when sent out of turn:
   #   x: RoundNotScored — the current round is not scored yet.
   #   x: NoNextPuzzle   — the current round is the last one (End Game is what follows).
   ✍️ Ask Next Puzzle:
     steps:
-      - e: Game / PuzzleRevealed
-      - v: Todo / Game progress
-      - auto: ⚙️ System / Ask next puzzle
+      - a: 🧑‍🏫 host /Round results
       - c: AskNextPuzzle
         props:
           gameId: Guid
@@ -1134,6 +1087,7 @@ slices:
       - e: Game / NextPuzzleStarted
         props:
           gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
           roundIndex: int (1..)       # the round after the current one: never the first
           startedAt: DateTimeOffset   # the next round's deadline anchor
       - v: Puzzle
@@ -1184,17 +1138,15 @@ slices:
         then:
           - x: NoNextPuzzle
 
-  # --- End (System processor) ----------------------------------------------
+  # --- End (the host's) ----------------------------------------------------
 
-  # Fires when Game progress shows NOT hasNextPuzzle (mutually exclusive with Ask Next Puzzle;
-  # both react to PuzzleRevealed and the gate decides which fires). Computes the final
+  # The host ends the game from the round results of the last round (docs/adr/031; Ask Next
+  # Puzzle and End Game exclude each other by the body's gates). Computes the final
   # scoreboard from each player's DERIVED totalScore; winnerIds = ALL players tied at the
   # LOWEST total (LOWEST wins — like MEM, the OPPOSITE of BlindBudet; ties share the win).
   ✍️ End Game:
     steps:
-      - e: Game / PuzzleRevealed
-      - v: Todo / Game progress
-      - auto: ⚙️ System / End game
+      - a: 🧑‍🏫 host /Round results
       - c: EndGame
         props:
           gameId: Guid
@@ -1204,6 +1156,7 @@ slices:
       - e: Game / GameEnded
         props:
           gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
           finalScoreboard: ScoreboardEntry[]
           winnerIds: Guid[]                     # all players tied at the LOWEST total
           endedAt: DateTimeOffset
@@ -1213,7 +1166,7 @@ slices:
     # derived false), when EndGame, then GameEnded with the scoreboard and the LOWEST-total
     # winner(s). x: RoundsRemain while a round is left to play: the current one is not scored, or
     # another follows it. End Game / Ask Next Puzzle are mutually exclusive by the body's own
-    # gates (docs/adr/023), as they were by the hasNextPuzzle gate of the processor.
+    # gates (docs/adr/023).
     tests:
       lowest score wins:
         given:
@@ -1376,8 +1329,8 @@ slices:
         # bodies in its logic and not in its vocabulary. solutionReplays(i, p): the solution
         # player p holds for round i replays to a value on that round's puzzle (the validator).
         derived:
-          totalScore: Guid -> int
-          solutionReplays: int, Guid -> bool
+          totalScore: Guid playerId -> int
+          solutionReplays: int i, Guid playerId -> bool
         # INVARIANTS (docs/adr/028; specs/CLAUDE.md, "Invariants"). What must never happen, in
         # every state an accepted decision leaves behind. The scenarios above show that a thing
         # can happen; each sentence below is checked on every state of the generated random
